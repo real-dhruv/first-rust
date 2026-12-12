@@ -1,38 +1,52 @@
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/EL4CTEO/fast-anything/main/docs/assets/wordmark.png">
-    <source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/EL4CTEO/fast-anything/main/docs/assets/wordmark-light.png">
-    <img src="https://raw.githubusercontent.com/EL4CTEO/fast-anything/main/docs/assets/wordmark.png" alt="fast-anything" width="520">
-  </picture>
-</p>
+# first-rust
 
-<p align="center"><b>Don't rewrite it in Rust. Rewrite the 5% that's slow.</b></p>
+**Don't rewrite it in Rust. Rewrite the 5% that's slow.** This is a Rust CLI that finds the hot functions in an app (14 host languages), has a coding agent port only those to Rust, replays recorded calls to prove the port returns the same results, and swaps it in. It's reversible, one function at a time.
 
-<p align="center">
-  <a href="https://trendshift.io/repositories/371252" target="_blank" rel="noopener noreferrer"><img src="https://trendshift.io/api/badge/trendshift/repositories/371252/daily?language=Rust" alt="EL4CTEO/fast-anything: Rust repository of the day on Trendshift" width="250" height="55"></a>
-</p>
+## What I changed
 
-<p align="center">
-  <a href="https://www.npmjs.com/package/@el4cteo/fast-anything"><img src="https://img.shields.io/npm/v/@el4cteo/fast-anything?color=f74c00&label=npm" alt="npm"></a>
-  <a href="https://crates.io/crates/fast-anything"><img src="https://img.shields.io/crates/v/fast-anything?color=f74c00" alt="crates.io"></a>
-  <a href="https://github.com/EL4CTEO/fast-anything/actions/workflows/ci.yml"><img src="https://github.com/EL4CTEO/fast-anything/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
-  <img src="https://img.shields.io/badge/Python%20%C2%B7%20Node%20%C2%B7%20TypeScript%20%C2%B7%20Ruby%20%C2%B7%20Java%20%C2%B7%20Kotlin%20%C2%B7%20Go%20%C2%B7%20PHP%20%C2%B7%20C%20%C2%B7%20C%2B%2B%20%C2%B7%20CUDA%20%C2%B7%20Swift%20%C2%B7%20C%23%20%C2%B7%20R%20%C2%B7%20PowerShell-2563eb" alt="Python, Node, TypeScript, Ruby, Java, Kotlin, Go, PHP, C, C++, CUDA, Swift, C#, R, PowerShell">
-  <img src="https://img.shields.io/badge/Claude%20Code-plugin-d97757" alt="Claude Code plugin">
-  <img src="https://img.shields.io/badge/MCP-server-555" alt="MCP server">
-  <a href="#license"><img src="https://img.shields.io/badge/license-MIT%20%7C%20Apache--2.0-555" alt="MIT or Apache-2.0"></a>
-</p>
+I did not write this tool. I adopted [EL4CTEO/fast-anything](https://github.com/EL4CTEO/fast-anything) v1.8.2 and reworked three areas: the verifier, the benchmarks and the CLI. Each change is its own commit, so `git log` is the diff.
 
-Most of an app's runtime sits in a few functions. **fast-anything** finds them, has your coding agent port *only those* to Rust, proves the port returns the same results on real recorded calls, and swaps it in. Reversible, one function at a time.
+**Verify now says how much a pass is worth.** Upstream printed `33/33 pass`; those 33 can be one real call plus 32 derived ones.
+- [`cfc6cfb`](https://github.com/real-dhruv/first-rust/commit/cfc6cfb): reports what the replayed inputs were: how many were recorded, how many distinct, how many distinct results, and the shape of each argument (`src/coverage.rs`).
+- [`9a8037a`](https://github.com/real-dhruv/first-rust/commit/9a8037a): `verify --coverage` and `coverage` rebuild the port with LLVM counters, replay against it, and report which lines ran and which never did. See [docs/COVERAGE.md](docs/COVERAGE.md). On the Python demo it finds one line no call reaches (the `max_distance < 0` early return).
+- [`1eac349`](https://github.com/real-dhruv/first-rust/commit/1eac349): `check --min-coverage PCT` fails CI with verdict `insufficient_coverage`.
+- [`373a200`](https://github.com/real-dhruv/first-rust/commit/373a200): a fix found by running all hosts: C, C++ and C# produced no coverage, because the replay's timing phase outlasted the time limit and the killed process never wrote its profile.
 
-<p align="center">
-  <a href="https://fastanything.com/#benchmarks">
-    <strong>Compare Python, TypeScript, Go, Ruby and PHP on the same workload →</strong>
-  </a>
-</p>
+**Benchmarks are statistics, not a single ratio.**
+- [`02eb9c6`](https://github.com/real-dhruv/first-rust/commit/02eb9c6): a seeded 95% bootstrap confidence interval on the median speedup (`src/bench.rs`, 6 tests).
+- [`8159ff2`](https://github.com/real-dhruv/first-rust/commit/8159ff2): `benchmarks/suite.mjs` runs the whole pipeline on every host and writes JSON with the machine, commit and every sample. `check` recomputes each number from the raw samples. Methodology and results: [BENCHMARKS.md](BENCHMARKS.md).
 
-<p align="center"><img src="https://raw.githubusercontent.com/EL4CTEO/fast-anything/main/docs/assets/demo.gif" alt="fast-anything go --agent claude -- python app.py" width="820"></p>
+**Two upstream bugs, fixed with regression tests.** A project reached through a symlink (macOS `/var` is `/private/var`) made Node and Ruby scans find nothing and Python's verify fail to import its module.
+- [`94d1330`](https://github.com/real-dhruv/first-rust/commit/94d1330): Python runner.
+- [`a1d1743`](https://github.com/real-dhruv/first-rust/commit/a1d1743): resolves the root once for every backend.
+
+**Build and CI.** [`c009c92`](https://github.com/real-dhruv/first-rust/commit/c009c92) pins the toolchain (1.100.1, with `llvm-tools`). [`85e756a`](https://github.com/real-dhruv/first-rust/commit/85e756a) makes CI and release use that pin, and runs `verify --coverage` on the demo.
+
+**What I did not do.** I planned a new port-target language (Zig or Go) and dropped it: the core assumes a Cargo crate in build, scaffold, snapshot and the agent prompts, so it isn't a small change. The ports in my benchmarks are upstream's `reference/` ports, not agent-written ones. Java, PHP, Go and R aren't installed on my machine, so they have no numbers here.
+
+## Adopted from EL4CTEO/fast-anything, Apache-2.0/MIT
+
+All credit for the design and the 14 host backends goes to [EL4CTEO](https://github.com/EL4CTEO). It's licensed MIT OR Apache-2.0, and both license files here are byte-identical to upstream's. Files I changed substantially carry a modification notice at the top, as Apache-2.0 §4(b) requires. See [NOTICE](NOTICE). The first commit, [`d1bf596`](https://github.com/real-dhruv/first-rust/commit/d1bf596), is the untouched upstream tree at `b72f9e1`.
+
+## Results
+
+Measured by `benchmarks/suite.mjs`: 15 rounds per host on an Apple M5 (10 cores, 16 GB) on battery power, with upstream's reference ports. Full tables, methodology and variance are in [BENCHMARKS.md](BENCHMARKS.md); the raw samples are in [`benchmarks/results/`](benchmarks/results).
+
+| Host | Original | With Rust | Speedup (95% CI) |
+|---|---:|---:|---:|
+| Python | 3.85 s | 31 ms | **123×** (121–123×) |
+| TypeScript (Node) | 3.08 s | 0.10 s | **29.6×** (29.3–29.9×) |
+| Ruby | 2.51 s | 60 ms | **42.1×** (41.6–42.8×) |
+| C# | 3.79 s | 0.24 s | **15.9×** (15.8–16.3×) |
+| C++ | 5.42 s | 0.40 s | **13.8×** (13.4–13.8×) |
+| C (Mandelbrot) | 4.99 s | 0.47 s | **10.5×** (10.3–10.7×) |
+| PowerShell | 2.29 s | 0.57 s | **4.05×** (4.02–4.09×) |
+
+Upstream's README claims 116× for Python on its own hardware. It reproduces here at 123×. Whole-app speedups depend on thread count, because the ports use every core.
 
 ## Install
+
+**This fork's changes (coverage, CI interval) aren't in the published packages.** Build from source: `cargo build --release`, and run `target/release/fast-anything`. The commands below name the upstream packages, which are EL4CTEO's unmodified releases.
 
 > [!IMPORTANT]
 > The official site is [fastanything.com](https://fastanything.com/). `fast-anything[.]com` (with a hyphen) is not affiliated with this project. Do not download or run files from that site.
@@ -81,27 +95,6 @@ Use `--json` for the verdict, replay details and wall-time samples in seconds (o
 - Every 5th call is held out from the agent, so a port can't special-case what it was shown.
 - Nothing is enabled until all cases match, and a port that's slower per call stays off.
 - `FAST_ANYTHING_DISABLE=1` runs the original any time.
-
-## Results
-
-Real runs on an i5-10500, Windows 11 (C and C++: a GitHub Actions Linux runner). Reproduce them from [`examples/`](examples).
-
-| app | before | after |
-|---|---|---|
-| Python fuzzy dedupe | 4.91s | **42ms, 116×** |
-| PHP fuzzy dedupe | 2.94s | **53ms, 55×** |
-| Go fuzzy dedupe | 3.02s | **144ms, 21×** |
-| TypeScript fuzzy dedupe | 3.11s | **155ms, 20×** |
-| Ruby fuzzy dedupe | 3.13s | **228ms, 14×** |
-| PowerShell fuzzy dedupe | 6.85s | **493ms, 14×** |
-| C# fuzzy dedupe | 4.03s | **312ms, 13×** |
-| C mandelbrot | 431ms | **127ms, 3.4×** |
-| Java fuzzy dedupe | 3.50s | **1.18s, 3×** (11× on the function; the rest is JVM startup) |
-| C++ fuzzy dedupe | 3.02s | **1.09s, 2.7×** |
-
-> **Note on reproducing these numbers:** generated ports are multithreaded (they use `available_parallelism`), so whole-app speedups scale with the machine's thread count. The table above is from a 12-thread i5-10500. An independent reproduction of the Python fuzzy dedupe example on a 16-thread i7-11700 (Docker/Linux, Python 3.11, reference port) measured 5.23s → 16ms (337×, median of 5 rounds, A/A noise +2.0%), with all 33 replay cases matching the original.
-
-It ports the outermost loop it can, so the app crosses into Rust once instead of millions of times.
 
 ## Languages
 
@@ -152,30 +145,15 @@ It ranks the app's own methods with simpleperf over adb (debuggable or profileab
 - **MCP server** (any client): `claude mcp add fast-anything -- fast-anything mcp`
 - **Skill**: [`skills/fast-anything`](skills/fast-anything/SKILL.md) teaches any agent the loop
 
-## Star History
-
-<a href="https://star-history.com/#EL4CTEO/fast-anything&Date">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=EL4CTEO/fast-anything&type=Date&theme=dark" />
-    <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/svg?repos=EL4CTEO/fast-anything&type=Date" />
-    <img alt="Star History Chart" src="https://api.star-history.com/svg?repos=EL4CTEO/fast-anything&type=Date" />
-  </picture>
-</a>
-
-## Contributors
-
-Everyone who sent a pull request or reported an issue is in [CONTRIBUTORS.md](https://github.com/EL4CTEO/fast-anything/blob/main/CONTRIBUTORS.md).
-
-<a href="https://github.com/EL4CTEO/fast-anything/graphs/contributors"><img src="https://contrib.rocks/image?repo=EL4CTEO/fast-anything" alt="Contributors"></a>
-
-## Sponsors
-
-fast-anything is free and open source. If it saves you time, sponsoring keeps it maintained.
-
-<p>
-  <a href="https://github.com/sponsors/EL4CTEO"><img src="https://img.shields.io/badge/Become_a_sponsor-%E2%9D%A4-db61a2?logo=githubsponsors&logoColor=white" alt="Become a sponsor"></a>
-</p>
-
 ## License
 
-Licensed under either of [Apache License 2.0](LICENSE-APACHE) or [MIT](LICENSE-MIT), at your option.
+Licensed under either of [Apache License 2.0](LICENSE-APACHE) or [MIT](LICENSE-MIT), at your option. See [NOTICE](NOTICE) for attribution.
+
+## Development
+
+```sh
+cargo test            # the Ruby test needs Ruby >= 3.4 on PATH
+node --test benchmarks/suite.test.mjs
+rustup component add llvm-tools   # for verify --coverage (rust-toolchain.toml lists it)
+node benchmarks/suite.mjs run --runs 15   # then: render FILE --into BENCHMARKS.md
+```
