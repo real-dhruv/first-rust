@@ -337,7 +337,7 @@ fn duration_secs(s: &str) -> Result<f64, String> {
 
 fn main() -> ExitCode {
     let cli = Cli::parse();
-    let root = util::absolute(&cli.dir);
+    let root = util::project_root(&cli.dir);
     match run(cli.cmd, &root, cli.json) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {

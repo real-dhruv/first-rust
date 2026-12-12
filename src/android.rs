@@ -1,3 +1,5 @@
+// Modified by Dhruv Pawar (2026) from EL4CTEO/fast-anything; see NOTICE. MIT OR Apache-2.0.
+
 //! Evidence measured on an Android device (dumpsys gfxinfo, Perfetto, simpleperf, or a JSON summary in
 //! the same schema), kept apart from the host scan and bench: ART timings can't be compared with them (#143).
 
@@ -401,7 +403,7 @@ fn out_dir(fast: &Path, imp: &Import) -> Result<PathBuf> {
 /// Imports a capture: checks it and its metadata first, so a refused import writes nothing, then keeps
 /// the raw file next to its report.json. Never touches state.json, the scan or the bench.
 pub fn import(root: &Path, imp: &Import) -> Result<ImportOut> {
-    let root = util::absolute(root);
+    let root = util::project_root(root);
     ensure!(root.is_dir(), "{} isn't a folder", root.display());
     let input = util::absolute(&imp.input);
     ensure!(input.is_file(), "{} isn't a file", imp.input.display());
@@ -616,7 +618,9 @@ Janky frames: 1 (100.00%)
 
     /// A project folder with a scan and a bench in it.
     fn project(name: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("fa-android-{name}-{}", std::process::id()));
+        // the project root is resolved (util::project_root), so the paths the tests expect must be spelled so too
+        let temp = fs::canonicalize(std::env::temp_dir()).unwrap();
+        let dir = temp.join(format!("fa-android-{name}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(dir.join(".fast")).unwrap();
         fs::write(dir.join(".fast/state.json"), r#"{"version": 1, "wall": 2.5, "bench": {"speedup": 8.0}}"#).unwrap();

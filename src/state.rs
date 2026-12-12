@@ -206,7 +206,7 @@ pub struct Micro {
 
 /// Whether the project has a .fast/state.json that can't be read or parsed.
 pub fn unreadable(root: &Path) -> bool {
-    fs::read(util::absolute(root).join(".fast").join("state.json"))
+    fs::read(util::project_root(root).join(".fast").join("state.json"))
         .is_ok_and(|bytes| serde_json::from_slice::<State>(&bytes).is_err())
 }
 
@@ -241,7 +241,7 @@ impl Ctx {
     }
 
     fn open_as(root: &Path, on_bad: Unreadable) -> Result<Ctx> {
-        let root = util::absolute(root);
+        let root = util::project_root(root);
         ensure!(root.is_dir(), "{} isn't a folder", root.display());
         let fast = root.join(".fast");
         fs::create_dir_all(&fast).context("creating .fast/")?;

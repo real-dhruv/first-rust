@@ -1,3 +1,5 @@
+// Modified by Dhruv Pawar (2026) from EL4CTEO/fast-anything; see NOTICE. MIT OR Apache-2.0.
+
 //! Small helpers: paths, processes, number formatting.
 
 use anyhow::{Context, Result, anyhow};
@@ -10,6 +12,15 @@ use std::time::{Duration, Instant};
 
 pub fn absolute(p: &Path) -> PathBuf {
     std::path::absolute(p).unwrap_or_else(|_| p.to_path_buf())
+}
+
+/// The project folder, spelled as the programs that run in it spell it. An interpreter reports its working
+/// folder with symlinks resolved (on macOS /var/... is /private/var/...), and the files it names are compared
+/// with this path to tell which lie in the project, so a root spelled through a symlink made them all look
+/// foreign. Not resolved on Windows, where canonicalizing gives \\?\ paths the rest of the code doesn't expect.
+pub fn project_root(p: &Path) -> PathBuf {
+    let abs = absolute(p);
+    if cfg!(unix) { std::fs::canonicalize(&abs).unwrap_or(abs) } else { abs }
 }
 
 /// `std::env::join_paths` for PYTHONPATH, DOTNET_STARTUP_HOOKS and the like, but an entry holding the
@@ -271,6 +282,21 @@ fn utc(secs: u64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(unix)]
+    #[test]
+    fn a_project_given_through_a_symlink_is_spelled_the_way_its_programs_see_it() {
+        let tmp = std::env::temp_dir().join(format!("fa-root-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        let real = tmp.join("deep/er/real");
+        std::fs::create_dir_all(&real).unwrap();
+        std::os::unix::fs::symlink(&real, tmp.join("alias")).unwrap();
+        assert_eq!(project_root(&tmp.join("alias")), std::fs::canonicalize(&real).unwrap());
+        assert_eq!(project_root(&real), std::fs::canonicalize(&real).unwrap(), "a real path stays put");
+        let missing = tmp.join("missing");
+        assert_eq!(project_root(&missing), absolute(&missing), "a folder that isn't there is only made absolute");
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
 
     #[test]
     fn a_search_path_entry_with_the_separator_is_named_in_the_error() {

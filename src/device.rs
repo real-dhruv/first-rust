@@ -1,3 +1,5 @@
+// Modified by Dhruv Pawar (2026) from EL4CTEO/fast-anything; see NOTICE. MIT OR Apache-2.0.
+
 //! An on-device scan of an Android app (#136): simpleperf records it through adb, its report ranks the
 //! app's own methods, and the result goes in .fast/android/scan as on-device (ART) evidence. Ranking
 //! only: Android code can't be ported to Rust yet, and ART times are never compared with host ones.
@@ -260,7 +262,7 @@ pub fn scan(root: &Path, opts: &Options) -> Result<ScanOut> {
 }
 
 pub fn scan_on(dev: &dyn Device, root: &Path, opts: &Options) -> Result<ScanOut> {
-    let root = util::absolute(root);
+    let root = util::project_root(root);
     ensure!(root.is_dir(), "{} isn't a folder", root.display());
     let pkg = opts.package.as_str();
     ensure!(

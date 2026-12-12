@@ -141,7 +141,7 @@ pub fn explain(root: &Path, command: &[String]) -> Result<Explain> {
         !command.is_empty(),
         "put the command that runs your app after --, e.g.  fast-anything scan --explain -- python app.py"
     );
-    let root = util::absolute(root);
+    let root = util::project_root(root);
     let android = crate::java::android_module(&root).map(|m| crate::util::forward_slashes(&m));
     let mut notes = Vec::new();
     if let Some(m) = &android {

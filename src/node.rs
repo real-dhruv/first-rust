@@ -1,3 +1,5 @@
+// Modified by Dhruv Pawar (2026) from EL4CTEO/fast-anything; see NOTICE. MIT OR Apache-2.0.
+
 //! Node.js backend (JavaScript and TypeScript): V8 CPU profile, call recording through a temporary
 //! block appended to the module, a napi-rs crate, and a reversible shim that rebinds the function.
 
@@ -1489,6 +1491,38 @@ mod tests {
             panic!("missing hotspot afterRegex; got {:?}", scanned.hotspots.iter().map(|h| &h.name).collect::<Vec<_>>())
         });
         assert!(h.portable(), "afterRegex should be portable, got blockers {:?}", h.blockers);
+    }
+
+    /// The other tests here canonicalize the temp folder by hand. This one gives scan the project through a
+    /// symlink that is shallower than the real folder (as macOS's /var is next to /private/var), the way a
+    /// user can with -C, and expects the hot function to be found all the same.
+    #[cfg(unix)]
+    #[test]
+    fn scan_finds_the_hot_function_when_the_project_is_given_through_a_symlink() {
+        if !Command::new("node").arg("--version").output().is_ok_and(|o| o.status.success()) {
+            eprintln!("no node on PATH, skipping");
+            return;
+        }
+        let tmp = std::env::temp_dir().canonicalize().unwrap().join(format!("fa-node-alias-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        let real = tmp.join("deep/er/real");
+        fs::create_dir_all(&real).unwrap();
+        std::os::unix::fs::symlink(&real, tmp.join("alias")).unwrap();
+        fs::write(
+            real.join("work.mjs"),
+            "export function burn(n) {\n  let t = 0;\n  for (let i = 0; i < n; i++) t += (i * i) % 97;\n  return t;\n}\n",
+        )
+        .unwrap();
+        fs::write(
+            real.join("app.mjs"),
+            "import { burn } from './work.mjs';\nlet total = 0;\nfor (let r = 0; r < 200; r++) total += burn(100000);\nconsole.log(total);\n",
+        )
+        .unwrap();
+        let scanned = crate::pipeline::scan(&tmp.join("alias"), vec!["node".into(), "app.mjs".into()], None);
+        let _ = fs::remove_dir_all(&tmp);
+        let scanned = scanned.unwrap();
+        let names: Vec<&String> = scanned.hotspots.iter().map(|h| &h.name).collect();
+        assert!(names.iter().any(|n| *n == "burn"), "the hot function was not found: {names:?}");
     }
 
     #[test]
