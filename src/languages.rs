@@ -1,3 +1,5 @@
+// Modified by Dhruv Pawar (2026) from EL4CTEO/fast-anything; see NOTICE. MIT OR Apache-2.0.
+
 //! fast-anything languages: what it speaks, which of those runtimes are installed here, and where
 //! the languages people asked for stand (docs/LANGUAGES.md says how a backend is added).
 
@@ -121,12 +123,12 @@ pub fn report() -> Report {
 pub fn run() {
     let report = report();
     for l in &report.supported {
-        let mark = if l.installed { green("✓") } else { yellow("·") };
+        let mark = if l.installed { green("ok") } else { yellow("·") };
         ui::line(format!("  {mark} {:<24} {}", bold(l.name), dim(format!("fast-anything scan -- {}", l.run))));
     }
     let here = report.supported.iter().filter(|l| l.installed).count();
     ui::line(format!(
-        "\n  {here} of {} are installed here (✓); fast-anything doctor says what's missing",
+        "\n  {here} of {} are installed here (ok); fast-anything doctor says what's missing",
         report.supported.len()
     ));
     ui::line(format!("\n  {}", bold("Roadmap")));

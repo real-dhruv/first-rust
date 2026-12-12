@@ -481,7 +481,7 @@ pub fn no_candidate_hint(top_share: f64) -> &'static str {
     if top_share < 0.10 {
         "This usually means the app is I/O-bound (waiting on the network, disk or a database) or spends its time inside libraries — a Rust port can't speed that up. Look instead at query and index tuning, caching, batching, and cutting round-trips."
     } else {
-        "The hottest functions are either too small to matter or not portable yet (see the ✗ reasons). Nothing here is worth porting right now."
+        "The hottest functions are either too small to matter or not portable yet (see the blocked reasons). Nothing here is worth porting right now."
     }
 }
 

@@ -1,3 +1,5 @@
+// Modified by Dhruv Pawar (2026) from EL4CTEO/fast-anything; see NOTICE. MIT OR Apache-2.0.
+
 //! Terminal output. Silent in MCP mode, where stdout belongs to the protocol.
 
 use std::fmt::Display;
@@ -62,11 +64,11 @@ pub fn step(s: impl Display) {
     if let Some(progress) = PROGRESS.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
         progress(&text);
     }
-    line(format!("{} {text}", rust("▸")));
+    line(format!("{} {text}", rust(">")));
 }
 
 pub fn ok(s: impl Display) {
-    line(format!("{} {s}", green("✓")));
+    line(format!("{} {s}", green("ok")));
 }
 
 pub fn warn(s: impl Display) {
@@ -81,9 +83,9 @@ pub fn notice(s: impl Display) {
 }
 
 pub fn error(s: impl Display) {
-    eprintln!("{} {s}", red("✗"));
+    eprintln!("{} {s}", red("error"));
 }
 
 pub fn banner() {
-    line(format!("{} {}", rust(bold("⚡ fast-anything")), dim(concat!("v", env!("CARGO_PKG_VERSION")))));
+    line(format!("{} {}", rust(bold("fast-anything")), dim(concat!("v", env!("CARGO_PKG_VERSION")))));
 }

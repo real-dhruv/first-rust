@@ -33,5 +33,5 @@ The `fast-anything` CLI measures, records, builds, checks and swaps. You write t
 
 - Don't edit the original Python function: the block appended to its module does the swap.
 - Don't enable a port that hasn't passed verify.
-- If a function shows ✗ (I/O, randomness, globals, lives in the entry script), say why it can't be ported yet.
+- If a function is blocked (I/O, randomness, globals, lives in the entry script), say why it can't be ported yet.
   Suggest moving pure logic into its own module when that's the blocker.

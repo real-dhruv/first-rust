@@ -256,10 +256,10 @@ pub fn run() -> Result<()> {
             (Some(v), None) if t.name == "adb" => {
                 ui::line(format!("  {} {:<8} {} {}", yellow("·"), t.name, dim(v), dim(t.need)))
             }
-            (Some(v), None) => ui::line(format!("  {} {:<8} {}", green("✓"), bold(t.name), dim(v))),
-            (Some(v), Some(why)) => ui::line(format!("  {} {:<8} {} {}", red("✗"), bold(t.name), dim(v), why)),
+            (Some(v), None) => ui::line(format!("  {} {:<8} {}", green("ok"), bold(t.name), dim(v))),
+            (Some(v), Some(why)) => ui::line(format!("  {} {:<8} {} {}", red("no"), bold(t.name), dim(v), why)),
             (None, _) if t.name == "cargo" => {
-                ui::line(format!("  {} {:<8} missing, {}: {}", red("✗"), bold(t.name), t.need, t.hint))
+                ui::line(format!("  {} {:<8} missing, {}: {}", red("no"), bold(t.name), t.need, t.hint))
             }
             (None, _) => ui::line(format!(
                 "  {} {:<8} {}",

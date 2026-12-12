@@ -15,13 +15,8 @@ use serde::Serialize;
 use serde_json::{Value, json};
 
 fn bar(share: f64, width: usize) -> String {
-    const PARTS: [char; 8] = ['▏', '▎', '▍', '▌', '▋', '▊', '▉', '█'];
-    let eighths = (share.clamp(0.0, 1.0) * (width * 8) as f64).round() as usize;
-    let mut s = "█".repeat(eighths / 8);
-    if !eighths.is_multiple_of(8) {
-        s.push(PARTS[eighths % 8 - 1]);
-    }
-    format!("{s:<width$}")
+    let filled = (share.clamp(0.0, 1.0) * width as f64).round() as usize;
+    format!("{:<width$}", "#".repeat(filled))
 }
 
 fn pad(s: &str, n: usize) -> String {
@@ -41,7 +36,7 @@ fn pad_id(s: &str, n: usize) -> String {
 }
 
 pub fn next(cmd: &str) {
-    ui::line(format!("  {} {}", dim("→"), bold(cmd)));
+    ui::line(format!("  {} {}", dim(">"), bold(cmd)));
 }
 
 pub fn scan(s: &ScanOut) {
@@ -60,15 +55,15 @@ pub fn scan(s: &ScanOut) {
     ui::line(dim(format!("   #  {}  {:<16} {:>6}{:>11}  verdict", pad("function", 30), "total", "self", "calls")));
     for (i, h) in s.hotspots.iter().take(10).enumerate() {
         let verdict = if let Some(by) = &h.covered_by {
-            dim(format!("↳ covered by {}", by.rsplit(['.', ':']).next().unwrap_or(by)))
+            dim(format!("covered by {}", by.rsplit(['.', ':']).next().unwrap_or(by)))
         } else if h.worth_it() {
-            green("✓ port it")
+            green("port it")
         } else if h.portable() && h.share >= crate::hotspot::WORTH_IT {
             dim("· time is in callees/I/O")
         } else if h.portable() {
             dim("· too small to matter")
         } else {
-            dim(format!("✗ {}", h.blockers[0]))
+            dim(format!("blocked: {}", h.blockers[0]))
         };
         let row = format!(
             "  {:>2}  {}  {} {:>5.1}% {:>5.1}%{:>11}  {verdict}",
@@ -99,7 +94,7 @@ pub fn scan(s: &ScanOut) {
         None => {
             let top = s.hotspots.iter().filter(|h| !h.in_callees()).map(|h| h.share).fold(0.0_f64, f64::max);
             ui::line(
-                "  Nothing portable takes a real share of the run yet. The ✗ reasons above say what's in the way.",
+                "  Nothing portable takes a real share of the run yet. The blocked reasons above say what's in the way.",
             );
             ui::line(format!("  {}", dim(crate::pipeline::no_candidate_hint(top))));
         }
@@ -336,7 +331,7 @@ pub fn coverage(out: &crate::pipeline::CoverageOut) {
         ui::line("");
         ui::line("  never ran:");
         for (n, text) in &out.uncovered_source {
-            ui::line(format!("  {} {} {}", dim(format!("{n:>5}")), dim("│"), text));
+            ui::line(format!("  {} {} {}", dim(format!("{n:>5}")), dim("|"), text));
         }
     }
 }
@@ -446,11 +441,11 @@ pub fn status(ctx: &Ctx) {
     ui::line("");
     for p in s.ports.values() {
         let (label, paint): (&str, fn(String) -> String) = match (&p.verify, p.enabled) {
-            (_, true) => ("● on (Rust)", |s| green(s)),
-            (Some(v), false) if v.ok() => ("○ verified, off", |s| yellow(s)),
-            (Some(v), false) if !v.built => ("✗ doesn't compile", |s| red(s)),
-            (Some(_), false) => ("✗ mismatches", |s| red(s)),
-            (None, false) => ("○ waiting for the Rust", |s| dim(s)),
+            (_, true) => ("on (Rust)", |s| green(s)),
+            (Some(v), false) if v.ok() => ("verified, off", |s| yellow(s)),
+            (Some(v), false) if !v.built => ("doesn't compile", |s| red(s)),
+            (Some(_), false) => ("mismatches", |s| red(s)),
+            (None, false) => ("waiting for the Rust", |s| dim(s)),
         };
         let state = paint(pad(label, 26));
         let speed = p
@@ -467,7 +462,7 @@ pub fn status(ctx: &Ctx) {
     if let Some(b) = &s.bench {
         ui::line("");
         ui::line(format!(
-            "  last bench: {} → {} ({})",
+            "  last bench: {} to {} ({})",
             secs(b.before.median),
             secs(b.after.median),
             rust(bold(times(b.speedup)))

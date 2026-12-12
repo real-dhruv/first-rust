@@ -1,3 +1,5 @@
+// Modified by Dhruv Pawar (2026) from EL4CTEO/fast-anything; see NOTICE. MIT OR Apache-2.0.
+
 //! A report worth sharing: markdown for the PR, an SVG card for the README / socials.
 
 use crate::android::{self, Evidence};
@@ -29,8 +31,10 @@ fn xml(s: &str) -> String {
 fn port_line(p: &Port) -> String {
     let v = p.verify.clone().unwrap_or_default();
     match v.micro {
-        Some(m) => format!("{} → Rust · {} per call · {}/{} calls verified", p.id, times(m.speedup), v.passed, v.total),
-        None => format!("{} → Rust · {}/{} calls verified", p.id, v.passed, v.total),
+        Some(m) => {
+            format!("{} to Rust · {} per call · {}/{} calls verified", p.id, times(m.speedup), v.passed, v.total)
+        }
+        None => format!("{} to Rust · {}/{} calls verified", p.id, v.passed, v.total),
     }
 }
 
@@ -59,7 +63,7 @@ pub fn svg(project: &str, b: &BenchResult, ports: &[&Port]) -> String {
         r##"<svg xmlns="http://www.w3.org/2000/svg" width="760" height="220" viewBox="0 0 760 220" role="img" aria-label="{project}: {headline} {word}">
   <rect width="760" height="220" rx="16" fill="#0d1117"/>
   <rect x="0.5" y="0.5" width="759" height="219" rx="15.5" fill="none" stroke="#30363d"/>
-  <text x="32" y="44" font-family="{mono}" font-size="14" fill="#f74c00">⚡ fast-anything</text>
+  <text x="32" y="44" font-family="{mono}" font-size="14" fill="#f74c00">fast-anything</text>
   <text x="32" y="78" font-family="{sans}" font-size="20" fill="#e6edf3">{project}</text>
   <text x="32" y="148" font-family="{sans}" font-size="64" font-weight="800" fill="#f74c00">{headline}<tspan dx="12" font-size="28" font-weight="600" fill="#e6edf3">{word}</tspan></text>
   <text x="420" y="92" font-family="{sans}" font-size="13" fill="#8b949e">{original}</text>
@@ -193,14 +197,14 @@ pub fn markdown(project: &str, b: &BenchResult, s: &State, on_device: &[Evidence
     let scope = b.scope.as_ref().and_then(scope_line).map(|l| format!("{l}\n\n")).unwrap_or_default();
     let host = if on_device.is_empty() { "" } else { "## Host scan and bench\n\n" };
     let mut md = format!(
-        "# ⚡ {project}: {head} {word}\n\n{host}{scope}`{}` went from **{}** to **{}** ({how}).\n\n",
+        "# {project}: {head} {word}\n\n{host}{scope}`{}` went from **{}** to **{}** ({how}).\n\n",
         b.command.join(" "),
         secs(b.before.median),
         secs(b.after.median),
     );
     if let (Some(before), Some(after), Some(cpu)) = (&b.cpu_before, &b.cpu_after, b.cpu_note()) {
         md.push_str(&format!(
-            "- {cpu}: **{}** → **{}** (user + system, the app and the processes it waits for)\n",
+            "- {cpu}: **{}** to **{}** (user + system, the app and the processes it waits for)\n",
             secs(before.median),
             secs(after.median)
         ));
@@ -226,7 +230,7 @@ pub fn markdown(project: &str, b: &BenchResult, s: &State, on_device: &[Evidence
         let v = p.verify.clone().unwrap_or_default();
         let per_call = v
             .micro
-            .map(|m| format!("**{}** ({} → {})", times(m.speedup), nanos(m.original_ns), nanos(m.rust_ns)))
+            .map(|m| format!("**{}** ({} to {})", times(m.speedup), nanos(m.original_ns), nanos(m.rust_ns)))
             .unwrap_or_else(|| "n/a".into());
         let recorded = v.total - v.derived;
         md.push_str(&format!(
@@ -255,7 +259,7 @@ pub fn markdown(project: &str, b: &BenchResult, s: &State, on_device: &[Evidence
 
 /// The report when there's on-device evidence but no host bench.
 fn on_device_only(project: &str, on_device: &[Evidence]) -> String {
-    format!("# ⚡ {project}: on-device evidence\n{}{MADE_WITH}", android::markdown(on_device, false))
+    format!("# {project}: on-device evidence\n{}{MADE_WITH}", android::markdown(on_device, false))
 }
 
 /// `include_android`: fail when there's no on-device evidence (it's included whenever there is).
@@ -309,7 +313,7 @@ mod tests {
             ..BenchResult::default()
         };
         let md = markdown("app", &b, &State::default(), &evidence);
-        assert!(md.starts_with("# ⚡ app: 8.0× faster\n\n## Host scan and bench\n\n"), "{md}");
+        assert!(md.starts_with("# app: 8.0× faster\n\n## Host scan and bench\n\n"), "{md}");
         let device = &md[md.find("## On-device (ART)").expect("an on-device section")..];
         assert!(device.contains("no speed-up is computed across the two"), "{device}");
         assert!(!device.contains('×') && !device.contains("faster"), "no speed-up across host and ART: {device}");
@@ -326,7 +330,7 @@ mod tests {
         assert!(!markdown("app", &b, &State::default(), &[]).contains("On-device"));
         let alone = on_device_only("app", &evidence);
         assert!(
-            alone.starts_with("# ⚡ app: on-device evidence\n\n## On-device (ART)") && !alone.contains("Host"),
+            alone.starts_with("# app: on-device evidence\n\n## On-device (ART)") && !alone.contains("Host"),
             "{alone}"
         );
     }
@@ -402,7 +406,7 @@ mod tests {
             ..BenchResult::default()
         };
         let (md, card) = (markdown("app", &b, &State::default(), &[]), svg("app", &b, &[]));
-        assert!(md.starts_with("# ⚡ app: 1.1× slower"), "{md}");
+        assert!(md.starts_with("# app: 1.1× slower"), "{md}");
         assert!(card.contains(">slower</tspan>") && !card.contains("faster"), "{card}");
     }
 
@@ -425,7 +429,7 @@ mod tests {
         };
         let md = markdown("demo", &b, &State::default(), &[]);
         assert!(md.contains("median of 5 rounds") && md.contains("228–240×"), "{md}");
-        assert!(md.contains("- CPU time 95×: **11.90s** → **125ms**"), "{md}");
+        assert!(md.contains("- CPU time 95×: **11.90s** to **125ms**"), "{md}");
         assert!(
             md.contains("+0.7% (middle half -0.3% to +0.9%); the Rust ports' change is clearly beyond that"),
             "{md}"
@@ -451,7 +455,7 @@ mod tests {
         let md = markdown("app", &b, &State::default(), &[]);
         assert!(
             md.starts_with(
-                "# ⚡ app: 8.0× faster\n\nMeasured 2026-11-26 on AMD Ryzen 5 PRO 4650GE (12 logical CPUs), Linux x86_64.\n\n`"
+                "# app: 8.0× faster\n\nMeasured 2026-11-26 on AMD Ryzen 5 PRO 4650GE (12 logical CPUs), Linux x86_64.\n\n`"
             ),
             "{md}"
         );
@@ -464,7 +468,7 @@ mod tests {
             serde_json::from_str(r#"{"runs": 5, "before": {"median": 4.0}, "speedup": 8.0}"#).unwrap();
         assert!(old.scope.is_none());
         let md = markdown("app", &old, &State::default(), &[]);
-        assert!(md.starts_with("# ⚡ app: 8.0× faster\n\n`") && !md.contains("Measured"), "{md}");
+        assert!(md.starts_with("# app: 8.0× faster\n\n`") && !md.contains("Measured"), "{md}");
     }
 
     #[test]

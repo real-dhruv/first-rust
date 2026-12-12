@@ -11,7 +11,7 @@ page explains the numbers that say how much a pass is worth, and the two ways to
 Every verify now prints what the port was fed:
 
 ```
-✓ 33/33 calls give the same result (1 recorded + 7 edge cases + 25 derived)
+ok 33/33 calls give the same result (1 recorded + 7 edge cases + 25 derived)
   inputs: 1 distinct of 1 recorded; 1 distinct result
     arg 1: array, 700 items, non-ASCII
 ```
@@ -36,7 +36,7 @@ save theirs when they record, and `args[]` includes them.
 
 ```
 $ fast-anything verify --coverage
-✓ 33/33 calls give the same result (1 recorded + 7 edge cases + 25 derived)
+ok 33/33 calls give the same result (1 recorded + 7 edge cases + 25 derived)
   inputs: 1 distinct of 1 recorded; 1 distinct result
     arg 1: array, 700 items, non-ASCII
   lines: 62/63 of src/lib.rs ran (98.4%); never ran: 23
@@ -45,7 +45,7 @@ $ fast-anything coverage
 fuzzy.find_duplicates
   …
   never ran:
-       23 │         return Ok(Vec::new());
+       23 |         return Ok(Vec::new());
 ```
 
 That uncovered line is the `max_distance < 0` early return: none of the recorded or derived calls ever

@@ -29,7 +29,6 @@
     "category": "Coding",
     "developerName": "EL4CTEO",
     "websiteUrl": "https://github.com/EL4CTEO/fast-anything",
-    "logo": "./.claude-plugin/icon.png",
     "defaultPrompt": [
       "Find the slowest functions in this app and port them to Rust"
     ]
