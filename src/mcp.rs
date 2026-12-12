@@ -1,3 +1,5 @@
+// Modified by Dhruv Pawar (2026) from EL4CTEO/fast-anything; see NOTICE. MIT OR Apache-2.0.
+
 //! MCP server on stdio (JSON-RPC 2.0, one message per line). Lets any agent drive fast-anything.
 
 use crate::{pipeline, state, ui};
@@ -34,8 +36,8 @@ fn tools() -> Value {
         ),
         tool(
             "fast_verify",
-            "Release-build the Rust port and replay every recorded call against it. Returns compile errors or mismatches to fix.",
-            json!({ "id": id, "path": path }),
+            "Release-build the Rust port and replay every recorded call against it. Returns compile errors or mismatches to fix, and what the replayed inputs covered.",
+            json!({ "id": id, "path": path, "coverage": { "type": "boolean", "description": "Also measure which lines of the Rust port the replay ran (needs the rustup component llvm-tools)" } }),
             json!([])
         ),
         tool(
@@ -204,7 +206,8 @@ fn call(params: &Value, default_root: &Path) -> Result<Value> {
             serde_json::to_value(pipeline::port(&root, id, samples)?)?
         }
         "fast_verify" => {
-            let (id, v) = pipeline::verify(&root, id)?;
+            let opts = pipeline::VerifyOpts { coverage: args["coverage"].as_bool().unwrap_or(false) };
+            let (id, v) = pipeline::verify_with(&root, id, opts)?;
             let mut out = serde_json::to_value(&v)?;
             out["id"] = json!(id);
             out["ok"] = json!(v.ok());

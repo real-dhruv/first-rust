@@ -4,6 +4,7 @@
 
 use crate::android::ImportOut;
 use crate::bench::{BenchResult, OUTPUT_VARIES, Verdict};
+use crate::coverage::{self, Coverage};
 use crate::pipeline::{PortOut, ScanOut};
 use crate::report::ReportOut;
 use crate::state::{Ctx, Verify};
@@ -250,7 +251,9 @@ pub fn verify(id: &str, v: &Verify) {
         } else {
             ui::ok(format!("{}/{} recorded calls give the same result", v.passed, v.total));
         }
-        replayed_inputs(v);
+        if let Some(c) = &v.coverage {
+            coverage_summary(c);
+        }
         if let Some(w) = crate::pipeline::no_holdout_warning(v.total - v.derived, v.held_out) {
             ui::warn(w);
         }
@@ -283,9 +286,8 @@ pub fn verify(id: &str, v: &Verify) {
     }
 }
 
-/// What the replay fed the port, so a pass is read against how much it was tested with.
-fn replayed_inputs(v: &Verify) {
-    let Some(c) = &v.coverage else { return };
+/// What verify covered: the inputs the port was replayed with and, if measured, the lines of it that ran.
+fn coverage_summary(c: &Coverage) {
     let i = &c.inputs;
     let repeats = match i.duplicates() {
         0 => String::new(),
@@ -303,6 +305,39 @@ fn replayed_inputs(v: &Verify) {
     }
     if i.args.len() > 4 {
         ui::line(dim(format!("    … and {} more", i.args.len() - 4)));
+    }
+    if let Some(l) = &c.lines {
+        let ran = format!("  lines: {}/{} of {} ran ({:.1}%)", l.covered, l.total, l.file, l.percent);
+        let never = coverage::ranges(&l.uncovered);
+        let never = if never.len() > 60 {
+            format!("{}, … (fast-anything coverage lists them)", &never[..never[..60].rfind(',').unwrap_or(60)])
+        } else {
+            never
+        };
+        if l.uncovered.is_empty() {
+            ui::line(green(ran));
+        } else {
+            ui::line(yellow(format!("{ran}; never ran: {never}")));
+        }
+    }
+    if let Some(why) = &c.unavailable {
+        ui::warn(format!("line coverage wasn't measured: {}", why.lines().take(3).collect::<Vec<_>>().join(" / ")));
+    }
+}
+
+/// `fast-anything coverage`: the saved coverage of a port, with the source lines that never ran.
+pub fn coverage(out: &crate::pipeline::CoverageOut) {
+    ui::line(bold(&out.id));
+    coverage_summary(&out.coverage);
+    if out.coverage.lines.is_none() && out.coverage.unavailable.is_none() {
+        ui::line(dim(format!("  lines: not measured; run  fast-anything verify --coverage {}", out.id)));
+    }
+    if !out.uncovered_source.is_empty() {
+        ui::line("");
+        ui::line("  never ran:");
+        for (n, text) in &out.uncovered_source {
+            ui::line(format!("  {} {} {}", dim(format!("{n:>5}")), dim("│"), text));
+        }
     }
 }
 

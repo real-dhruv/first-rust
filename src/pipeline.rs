@@ -340,7 +340,7 @@ pub fn port(root: &Path, id: Option<&str>, samples: usize) -> Result<PortOut> {
     ctx.save()?;
     Ok(PortOut {
         id: hs.id,
-        lib_rs: dir.join("src").join(if lang.c_bridge() { "port.rs" } else { "lib.rs" }),
+        lib_rs: dir.join("src").join(lang.port_file()),
         task_md: dir.join("TASK.md"),
         crate_dir: dir,
         recorded: rec.kept,
@@ -350,7 +350,18 @@ pub fn port(root: &Path, id: Option<&str>, samples: usize) -> Result<PortOut> {
     })
 }
 
+/// What a verify run does beyond replaying the calls.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct VerifyOpts {
+    /// Also measure which lines of the port ran (see [`coverage::measure`]).
+    pub coverage: bool,
+}
+
 pub fn verify(root: &Path, id: Option<&str>) -> Result<(String, Verify)> {
+    verify_with(root, id, VerifyOpts::default())
+}
+
+pub fn verify_with(root: &Path, id: Option<&str>, opts: VerifyOpts) -> Result<(String, Verify)> {
     let mut ctx = Ctx::open(root)?;
     let id = ctx.resolve_port(id)?;
     let port = ctx.state.ports[&id].clone();
@@ -370,7 +381,14 @@ pub fn verify(root: &Path, id: Option<&str>) -> Result<(String, Verify)> {
             let visible = util::count_lines(&ctx.crate_dir(&port).join("recordings.jsonl"));
             let mut v = port.lang.verify(&ctx, &port)?;
             backend::finish_replay(&ctx, &port, visible, &mut v)?;
-            v.coverage = Some(Coverage { inputs: replayed_inputs(&ctx, &port) });
+            let mut cov = Coverage { inputs: replayed_inputs(&ctx, &port), ..Coverage::default() };
+            if opts.coverage && v.ok() {
+                match coverage::measure(&ctx, &port) {
+                    Ok(lines) => cov.lines = Some(lines),
+                    Err(e) => cov.unavailable = Some(format!("{e:#}")),
+                }
+            }
+            v.coverage = Some(cov);
             v
         }
     };
@@ -404,18 +422,48 @@ fn replayed_inputs(ctx: &Ctx, port: &Port) -> coverage::Inputs {
 }
 
 /// Verify every port; an enabled one that fails is switched back, as with a single verify.
-pub fn verify_all(root: &Path) -> Result<Vec<(String, Verify)>> {
+pub fn verify_all(root: &Path, opts: VerifyOpts) -> Result<Vec<(String, Verify)>> {
     let ids: Vec<String> = Ctx::open(root)?.state.ports.keys().cloned().collect();
     ensure!(!ids.is_empty(), "nothing ported yet: run  fast-anything port");
     let mut results = Vec::with_capacity(ids.len());
     for id in &ids {
-        let (id, v) = verify(root, Some(id))?;
+        let (id, v) = verify_with(root, Some(id), opts)?;
         if !ui::quiet() {
             show::verify(&id, &v);
         }
         results.push((id, v));
     }
     Ok(results)
+}
+
+/// What the last verify of a port covered, with the source lines it never ran.
+#[derive(Debug, Serialize)]
+pub struct CoverageOut {
+    pub id: String,
+    pub coverage: Coverage,
+    /// The never-run lines of the port's Rust source: (line number, text).
+    pub uncovered_source: Vec<(u32, String)>,
+}
+
+/// The coverage saved by the port's last verify. Fails if there is none, saying how to get it.
+pub fn coverage_of(root: &Path, id: Option<&str>) -> Result<CoverageOut> {
+    let ctx = Ctx::open(root)?;
+    let id = ctx.resolve_port(id)?;
+    let port = &ctx.state.ports[&id];
+    let Some(coverage) = port.verify.as_ref().and_then(|v| v.coverage.clone()) else {
+        bail!("{id} has no coverage yet: run  fast-anything verify --coverage {id}");
+    };
+    let mut uncovered_source = Vec::new();
+    if let Some(lines) = &coverage.lines {
+        let text = fs::read_to_string(ctx.crate_dir(port).join(&lines.file)).unwrap_or_default();
+        let source: Vec<&str> = text.lines().collect();
+        for n in &lines.uncovered {
+            if let Some(line) = source.get(*n as usize - 1) {
+                uncovered_source.push((*n, line.to_string()));
+            }
+        }
+    }
+    Ok(CoverageOut { id, coverage, uncovered_source })
 }
 
 /// What to do about a port whose original changed after it was recorded.
@@ -575,7 +623,7 @@ pub fn build_all(root: &Path) -> Result<()> {
     Ok(())
 }
 
-/// Remove the build cache (.fast/target) or reset the entire .fast directory.
+/// Remove the build caches (.fast/target, and .fast/target-cov from verify --coverage) or reset the entire .fast directory.
 pub fn clean(root: &Path, all: bool) -> Result<()> {
     let fast_dir = root.join(".fast");
     if !fast_dir.exists() {
@@ -601,11 +649,16 @@ pub fn clean(root: &Path, all: bool) -> Result<()> {
         }
         ui::ok("removed .fast and reset all state");
     } else {
-        let target_dir = fast_dir.join("target");
-        if target_dir.exists() {
-            fs::remove_dir_all(&target_dir).with_context(|| format!("removing {}", target_dir.display()))?;
-            ui::ok("removed .fast/target build cache");
-        } else {
+        let mut removed = false;
+        for name in ["target", "target-cov"] {
+            let target_dir = fast_dir.join(name);
+            if target_dir.exists() {
+                fs::remove_dir_all(&target_dir).with_context(|| format!("removing {}", target_dir.display()))?;
+                ui::ok(format!("removed .fast/{name} build cache"));
+                removed = true;
+            }
+        }
+        if !removed {
             ui::ok(".fast/target build cache is already clean");
         }
     }

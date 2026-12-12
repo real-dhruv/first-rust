@@ -141,7 +141,12 @@ enum Cmd {
         /// Verify every port (after a toolchain or dependency upgrade, or changes to the app)
         #[arg(long, conflicts_with = "id")]
         all: bool,
+        /// Also measure which lines of the Rust port the replay ran (needs  rustup component add llvm-tools )
+        #[arg(long)]
+        coverage: bool,
     },
+    /// Show what the last verify covered: the replayed inputs, and the port's lines that never ran
+    Coverage { id: Option<String> },
     /// Switch your app over to the verified Rust port
     Enable {
         id: Option<String>,
@@ -341,7 +346,7 @@ fn run(cmd: Cmd, root: &Path, json: bool) -> Result<()> {
         match &cmd {
             Cmd::Go { .. } | Cmd::Build | Cmd::Clean { .. } | Cmd::Mcp => {
                 bail!(
-                    "--json isn't supported for this command (supported: scan, port, verify, enable, disable, bench, check, import, report, status, doctor, languages)"
+                    "--json isn't supported for this command (supported: scan, port, verify, coverage, enable, disable, bench, check, import, report, status, doctor, languages)"
                 );
             }
             _ => ui::set_quiet(true),
@@ -406,8 +411,8 @@ fn run(cmd: Cmd, root: &Path, json: bool) -> Result<()> {
             }
             Ok(())
         }
-        Cmd::Verify { all: true, .. } => {
-            let results = pipeline::verify_all(root)?;
+        Cmd::Verify { all: true, coverage, .. } => {
+            let results = pipeline::verify_all(root, pipeline::VerifyOpts { coverage })?;
             let failed: Vec<&str> = results.iter().filter(|(_, v)| !v.ok()).map(|(id, _)| id.as_str()).collect();
             if json {
                 let ports: Vec<Value> = results.iter().map(|(id, v)| show::verify_json(id, v)).collect();
@@ -423,8 +428,8 @@ fn run(cmd: Cmd, root: &Path, json: bool) -> Result<()> {
             ui::ok(format!("all {} ports match the original", results.len()));
             Ok(())
         }
-        Cmd::Verify { id, .. } => {
-            let (id, v) = pipeline::verify(root, id.as_deref())?;
+        Cmd::Verify { id, coverage, .. } => {
+            let (id, v) = pipeline::verify_with(root, id.as_deref(), pipeline::VerifyOpts { coverage })?;
             if json {
                 show::json(&show::verify_json(&id, &v))?;
             } else {
@@ -475,6 +480,15 @@ fn run(cmd: Cmd, root: &Path, json: bool) -> Result<()> {
         Cmd::Build => pipeline::build_all(root),
         Cmd::Clean { all } => pipeline::clean(root, all),
         Cmd::Check { runs, max_slowdown } => check::run(root, runs, max_slowdown, json),
+        Cmd::Coverage { id } => {
+            let out = pipeline::coverage_of(root, id.as_deref())?;
+            if json {
+                show::json(&out)
+            } else {
+                show::coverage(&out);
+                Ok(())
+            }
+        }
         Cmd::Bench { runs } => {
             let out = pipeline::bench(root, runs)?;
             if json {
@@ -578,7 +592,7 @@ mod tests {
     #[test]
     fn verify_all_parses() {
         let cli = Cli::try_parse_from(["fast-anything", "verify", "--all"]).unwrap();
-        assert!(matches!(cli.cmd, Cmd::Verify { all: true, id: None }));
+        assert!(matches!(cli.cmd, Cmd::Verify { all: true, id: None, .. }));
         assert!(Cli::try_parse_from(["fast-anything", "verify", "fuzzy.lev", "--all"]).is_err(), "an id or --all");
         assert!(matches!(
             Cli::try_parse_from(["fast-anything", "verify"]).unwrap().cmd,

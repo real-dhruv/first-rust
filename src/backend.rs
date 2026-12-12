@@ -1,3 +1,5 @@
+// Modified by Dhruv Pawar (2026) from EL4CTEO/fast-anything; see NOTICE. MIT OR Apache-2.0.
+
 //! What every language backend does, and the parts they share: building the crate and
 //! the marked blocks appended to source files.
 
@@ -136,6 +138,12 @@ impl Lang {
             self,
             Lang::Java | Lang::Kotlin | Lang::CSharp | Lang::Php | Lang::Go | Lang::C | Lang::Cpp | Lang::Cuda
         )
+    }
+
+    /// The Rust file the port is written in: src/port.rs behind a C bridge (src/lib.rs there is generated),
+    /// else src/lib.rs.
+    pub fn port_file(self) -> &'static str {
+        if self.c_bridge() { "port.rs" } else { "lib.rs" }
     }
 
     pub fn label(self) -> &'static str {
@@ -513,15 +521,48 @@ fn compiler_errors(log: &str) -> String {
     tail(&kept.join("\n"), 60)
 }
 
+/// Which build of a port to make: the one the app runs, or one whose counters record the lines that ran.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BuildKind {
+    Release,
+    Coverage,
+}
+
+/// Where cargo builds a kind of port. Each kind has its own, so switching between them rebuilds nothing.
+pub fn target_dir(ctx: &Ctx, kind: BuildKind) -> PathBuf {
+    ctx.fast.join(match kind {
+        BuildKind::Release => "target",
+        BuildKind::Coverage => "target-cov",
+    })
+}
+
+/// RUSTFLAGS for a coverage build. The variable replaces the flags in the generated .cargo/config.toml
+/// instead of adding to them, so the ones in CARGO_CONFIG are repeated here.
+pub fn coverage_rustflags() -> String {
+    let mut flags = String::from("-C target-cpu=native -C instrument-coverage");
+    if cfg!(target_os = "macos") {
+        flags.push_str(" -C link-arg=-undefined -C link-arg=dynamic_lookup");
+    }
+    flags
+}
+
 /// Release-build a port into .fast/lib. Ok(Err(log)) when it doesn't compile.
 /// Every port shares one target dir, so dependencies compile once per project.
 pub fn build(ctx: &Ctx, port: &Port) -> Result<std::result::Result<PathBuf, String>> {
+    build_kind(ctx, port, BuildKind::Release)
+}
+
+/// [`build`] for either kind; both leave their library in .fast/lib, the last one built winning.
+pub fn build_kind(ctx: &Ctx, port: &Port, kind: BuildKind) -> Result<std::result::Result<PathBuf, String>> {
     let exe = ctx.runtime()?;
     let dir = ctx.crate_dir(port);
     ensure!(dir.join("Cargo.toml").exists(), "{} has no crate yet: run  fast-anything port {}", port.id, port.id);
-    let target = ctx.fast.join("target");
+    let target = target_dir(ctx, kind);
     let mut cmd = Command::new("cargo");
     cmd.args(["build", "--release", "--message-format=short"]).current_dir(&dir).env("CARGO_TARGET_DIR", &target);
+    if kind == BuildKind::Coverage {
+        cmd.env("RUSTFLAGS", coverage_rustflags());
+    }
     if port.lang == Lang::Python {
         cmd.env("PYO3_PYTHON", exe);
     }
@@ -665,6 +706,31 @@ mod tests {
         fs::write(dir.join("src/lib.rs"), "fn f() { }\n").unwrap();
         assert_ne!(source_hash(&dir).unwrap(), first);
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn coverage_builds_keep_the_flags_of_the_generated_config() {
+        let flags = coverage_rustflags();
+        assert!(flags.contains("-C instrument-coverage") && flags.contains("target-cpu=native"));
+        assert!(CARGO_CONFIG.contains("target-cpu=native"));
+        let dynamic = flags.contains("dynamic_lookup");
+        assert_eq!(dynamic, cfg!(target_os = "macos"));
+        assert!(!dynamic || CARGO_CONFIG.contains("dynamic_lookup"), "macOS extensions need the host's symbols");
+    }
+
+    #[test]
+    fn each_build_kind_has_its_own_target_dir() {
+        let ctx = Ctx { root: PathBuf::from("/p"), fast: PathBuf::from("/p/.fast"), state: Default::default() };
+        assert_eq!(target_dir(&ctx, BuildKind::Release), Path::new("/p/.fast/target"));
+        assert_eq!(target_dir(&ctx, BuildKind::Coverage), Path::new("/p/.fast/target-cov"));
+    }
+
+    #[test]
+    fn the_port_lives_where_the_host_expects_it() {
+        assert_eq!(Lang::Python.port_file(), "lib.rs");
+        assert_eq!(Lang::Node.port_file(), "lib.rs");
+        assert_eq!(Lang::Ruby.port_file(), "port.rs");
+        assert_eq!(Lang::Cpp.port_file(), "port.rs");
     }
 
     #[test]

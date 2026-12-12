@@ -1,3 +1,5 @@
+// Modified by Dhruv Pawar (2026) from EL4CTEO/fast-anything; see NOTICE. MIT OR Apache-2.0.
+
 //! fast-anything doctor: is everything a port needs installed?
 
 use crate::ui::{self, bold, dim, green, red, yellow};
@@ -116,6 +118,12 @@ pub fn check() -> Report {
             found: version("cargo", &["--version"]),
             need: "to port (scan works without it)",
             hint: "https://rustup.rs",
+        },
+        Check {
+            name: "llvm-cov",
+            found: crate::coverage::llvm_cov_version(),
+            need: "for verify --coverage",
+            hint: "rustup component add llvm-tools",
         },
         Check { name: "python", found: python, need: "for Python apps (3.10+)", hint: "https://python.org" },
         Check {

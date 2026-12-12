@@ -1,16 +1,47 @@
 // Added by Dhruv Pawar (2026) to EL4CTEO/fast-anything; see NOTICE. MIT OR Apache-2.0.
 
 //! What a verify run exercised, as numbers instead of a bare "N/N passed": the shape of the
-//! inputs it replayed, so a pass over one tiny recorded call can't pass for more than it is.
+//! inputs it replayed, and (with `verify --coverage`) which lines of the Rust port ran, so a pass
+//! over one tiny recorded call can't pass for more than it is.
 
+use crate::backend::{self, BuildKind};
+use crate::state::{Ctx, Port};
+use crate::{ui, util};
+use anyhow::{Context, Result, anyhow, bail, ensure};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::Command;
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Coverage {
     pub inputs: Inputs,
+    /// Set by `verify --coverage`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub lines: Option<Lines>,
+    /// Why `lines` is missing when it was asked for.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub unavailable: Option<String>,
+}
+
+/// Which lines of the port's Rust source ran while verify replayed its calls.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Lines {
+    /// The measured file, relative to the crate: src/port.rs for a C-bridge host (src/lib.rs there is
+    /// generated glue), src/lib.rs where the port is the whole crate.
+    pub file: String,
+    /// Lines the compiler emitted code for that ran at least once.
+    pub covered: usize,
+    /// Lines the compiler emitted code for.
+    pub total: usize,
+    /// covered / total, in %, to one decimal.
+    pub percent: f64,
+    /// Line numbers that never ran, ascending.
+    pub uncovered: Vec<u32>,
 }
 
 /// The replayed calls, by what they feed the port.
@@ -155,6 +186,165 @@ impl ArgShape {
     }
 }
 
+// ------------------------------------------------------------------ line coverage
+
+/// Lines of the port's source that ran, from an lcov report: `file` is the one to read the lines of,
+/// `shown` the name to give it. None if the report has no lines for it. Counts the DA records: the
+/// LF/LH summary lines of llvm-cov's lcov disagree with them (72/71 against 63/62 on the Python demo).
+pub fn parse_lcov(text: &str, file: &Path, shown: &str) -> Option<Lines> {
+    let canonical = |p: &Path| fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
+    let want = canonical(file);
+    let mut hits: BTreeMap<u32, u64> = BTreeMap::new();
+    let mut inside = false;
+    for line in text.lines() {
+        if let Some(path) = line.strip_prefix("SF:") {
+            let path = Path::new(path);
+            inside = path.file_name() == file.file_name() && (path == file || canonical(path) == want);
+        } else if inside && let Some(da) = line.strip_prefix("DA:") {
+            let mut parts = da.split(',');
+            let (Some(n), Some(count)) = (parts.next(), parts.next()) else { continue };
+            let (Ok(n), Ok(count)) = (n.parse::<u32>(), count.parse::<u64>()) else { continue };
+            let hit = hits.entry(n).or_default();
+            *hit = (*hit).max(count);
+        }
+    }
+    if hits.is_empty() {
+        return None;
+    }
+    let covered = hits.values().filter(|c| **c > 0).count();
+    let total = hits.len();
+    Some(Lines {
+        file: shown.to_string(),
+        covered,
+        total,
+        percent: (covered as f64 * 1000.0 / total as f64).round() / 10.0,
+        uncovered: hits.iter().filter(|(_, c)| **c == 0).map(|(n, _)| *n).collect(),
+    })
+}
+
+/// "41, 58-60": ascending line numbers, with runs joined.
+pub fn ranges(lines: &[u32]) -> String {
+    let mut out: Vec<String> = Vec::new();
+    let mut i = 0;
+    while i < lines.len() {
+        let (start, mut end) = (lines[i], lines[i]);
+        while i + 1 < lines.len() && lines[i + 1] == end + 1 {
+            i += 1;
+            end = lines[i];
+        }
+        out.push(if start == end { start.to_string() } else { format!("{start}-{end}") });
+        i += 1;
+    }
+    out.join(", ")
+}
+
+/// An LLVM tool from the toolchain that builds the crate in `dir` (the rustup component llvm-tools).
+fn llvm_tool(dir: &Path, name: &str) -> Result<PathBuf> {
+    let rustc = |args: &[&str]| -> Result<String> {
+        let out = util::output(
+            Command::new("rustc").args(args).current_dir(dir),
+            "rustc (install Rust from https://rustup.rs)",
+        )?;
+        ensure!(out.status.success(), "rustc {} failed", args.join(" "));
+        Ok(String::from_utf8_lossy(&out.stdout).into_owned())
+    };
+    let sysroot = rustc(&["--print", "sysroot"])?;
+    let version = rustc(&["-vV"])?;
+    let host = version.lines().find_map(|l| l.strip_prefix("host: ")).context("rustc -vV names no host")?;
+    let path = Path::new(sysroot.trim())
+        .join("lib")
+        .join("rustlib")
+        .join(host)
+        .join("bin")
+        .join(format!("{name}{}", std::env::consts::EXE_SUFFIX));
+    ensure!(path.is_file(), "{name} isn't installed: add it with  rustup component add llvm-tools");
+    Ok(path)
+}
+
+/// The installed llvm-cov's first version line, for doctor.
+pub fn llvm_cov_version() -> Option<String> {
+    let tool = llvm_tool(Path::new("."), "llvm-cov").ok()?;
+    let out = Command::new(tool).arg("--version").output().ok()?;
+    String::from_utf8_lossy(&out.stdout).lines().find(|l| l.contains("version")).map(|l| l.trim().to_string())
+}
+
+/// Sets LLVM_PROFILE_FILE for the replay's child processes and removes it again.
+struct ProfileEnv;
+
+impl ProfileEnv {
+    fn set(pattern: &Path) -> ProfileEnv {
+        // SAFETY: fast-anything runs one command at a time and no other thread touches the environment
+        // here: the replay's helper threads only read pipes and start after this returns.
+        unsafe { std::env::set_var("LLVM_PROFILE_FILE", pattern) };
+        ProfileEnv
+    }
+}
+
+impl Drop for ProfileEnv {
+    fn drop(&mut self) {
+        // SAFETY: as in set.
+        unsafe { std::env::remove_var("LLVM_PROFILE_FILE") };
+    }
+}
+
+/// Which lines of the port ran when verify replayed its calls. Builds the port with LLVM coverage
+/// counters, replays against it (the host loads that build, so the counters fill as the calls run),
+/// then rebuilds the normal port so the app keeps running what verify checked.
+pub fn measure(ctx: &Ctx, port: &Port) -> Result<Lines> {
+    ensure!(!cfg!(windows), "--coverage isn't supported on Windows yet");
+    let dir = ctx.crate_dir(port);
+    let profdata = llvm_tool(&dir, "llvm-profdata")?;
+    let cov = llvm_tool(&dir, "llvm-cov")?;
+    ui::step(format!("replaying again against a build of {} with coverage counters", ui::bold(&port.ext)));
+    let work = ctx.fast.join("coverage").join(dir.file_name().unwrap_or_default());
+    let _ = fs::remove_dir_all(&work);
+    fs::create_dir_all(&work)?;
+    let object = replay_instrumented(ctx, port, &work);
+    // the app must run the normal build again, whatever the replay did
+    let restored = backend::build(ctx, port);
+    let object = object?;
+    restored?.map_err(|log| anyhow!("rebuilding the port after the coverage replay failed:\n{log}"))?;
+
+    let profiles: Vec<PathBuf> = fs::read_dir(&work)?
+        .filter_map(|e| e.ok().map(|e| e.path()))
+        .filter(|p| p.extension().is_some_and(|x| x == "profraw"))
+        .collect();
+    ensure!(!profiles.is_empty(), "the replay wrote no coverage data: did its host process exit normally?");
+    let merged = work.join("merged.profdata");
+    let run = util::output(
+        Command::new(&profdata).args(["merge", "-sparse"]).args(&profiles).arg("-o").arg(&merged),
+        "llvm-profdata",
+    )?;
+    ensure!(run.status.success(), "llvm-profdata failed: {}", util::tail(&util::combined(&run), 8));
+    let report = util::output(
+        Command::new(&cov)
+            .args(["export", "--format=lcov"])
+            .arg(format!("-instr-profile={}", merged.display()))
+            .arg(&object),
+        "llvm-cov",
+    )?;
+    ensure!(report.status.success(), "llvm-cov failed: {}", util::tail(&String::from_utf8_lossy(&report.stderr), 8));
+    let _ = fs::remove_dir_all(&work);
+    let file = port.lang.port_file();
+    parse_lcov(&String::from_utf8_lossy(&report.stdout), &dir.join("src").join(file), &format!("src/{file}"))
+        .with_context(|| format!("llvm-cov reported no lines for src/{file}"))
+}
+
+/// Builds the counting port, replays the stored calls against it with the profiles going to `work`, and
+/// returns the built library llvm-cov reads the line map from.
+fn replay_instrumented(ctx: &Ctx, port: &Port, work: &Path) -> Result<PathBuf> {
+    if let Err(log) = backend::build_kind(ctx, port, BuildKind::Coverage)? {
+        bail!("the build with coverage counters doesn't compile:\n{log}");
+    }
+    let _profiles = ProfileEnv::set(&work.join("%p-%m.profraw"));
+    let visible = util::count_lines(&ctx.crate_dir(port).join("recordings.jsonl"));
+    let mut v = port.lang.verify(ctx, port)?;
+    backend::finish_replay(ctx, port, visible, &mut v)?;
+    ensure!(v.ok(), "{} of {} calls failed in the build with coverage counters", v.failed, v.total);
+    let (built, _) = port.lang.artifact(&port.ext);
+    Ok(backend::target_dir(ctx, BuildKind::Coverage).join("release").join(built))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -244,9 +434,73 @@ mod tests {
 
     #[test]
     fn coverage_round_trips_and_old_state_without_it_still_loads() {
-        let c = Coverage { inputs: inputs([case("[1]", "1").as_str()]) };
+        let c = Coverage {
+            inputs: inputs([case("[1]", "1").as_str()]),
+            lines: Some(Lines { file: "src/lib.rs".into(), covered: 1, total: 2, percent: 50.0, uncovered: vec![7] }),
+            unavailable: None,
+        };
         let back: Coverage = serde_json::from_str(&serde_json::to_string(&c).unwrap()).unwrap();
         assert_eq!(back, c);
         assert_eq!(serde_json::from_str::<Coverage>("{}").unwrap(), Coverage::default());
+    }
+
+    const LCOV: &str = "TN:\n\
+SF:/dep/serde.rs\nDA:1,5\nDA:2,0\nLF:2\nLH:1\nend_of_record\n\
+SF:/crate/src/port.rs\nDA:3,4\nDA:4,0\nDA:5,0\nDA:6,0\nDA:8,2\nDA:8,0\nLF:6\nLH:2\nend_of_record\n";
+
+    #[test]
+    fn lcov_lines_of_the_port_file_only() {
+        let lines = parse_lcov(LCOV, Path::new("/crate/src/port.rs"), "src/port.rs").unwrap();
+        assert_eq!((lines.covered, lines.total), (2, 5), "serde.rs is not the port");
+        assert_eq!(lines.uncovered, [4, 5, 6]);
+        assert_eq!(lines.percent, 40.0);
+        assert_eq!(lines.file, "src/port.rs");
+    }
+
+    #[test]
+    fn a_line_counted_twice_is_covered_if_any_count_ran() {
+        let lines = parse_lcov(LCOV, Path::new("/crate/src/port.rs"), "p").unwrap();
+        assert!(!lines.uncovered.contains(&8), "DA:8,2 and DA:8,0 are one line that ran");
+    }
+
+    #[test]
+    fn lcov_without_the_file_gives_nothing() {
+        assert_eq!(parse_lcov(LCOV, Path::new("/crate/src/lib.rs"), "src/lib.rs"), None);
+        assert_eq!(parse_lcov("", Path::new("/x.rs"), "x.rs"), None);
+        assert_eq!(
+            parse_lcov("SF:/x.rs\nDA:bad,line\n", Path::new("/x.rs"), "x.rs"),
+            None,
+            "unreadable DA lines are skipped"
+        );
+    }
+
+    #[test]
+    fn percent_rounds_to_one_decimal() {
+        let text = "SF:/a.rs\nDA:1,1\nDA:2,1\nDA:3,0\n";
+        assert_eq!(parse_lcov(text, Path::new("/a.rs"), "a.rs").unwrap().percent, 66.7);
+        let all = "SF:/a.rs\nDA:1,3\n";
+        let full = parse_lcov(all, Path::new("/a.rs"), "a.rs").unwrap();
+        assert_eq!((full.percent, full.uncovered.len()), (100.0, 0));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn lcov_paths_match_through_symlinks() {
+        let dir = std::env::temp_dir().join(format!("fa-cov-link-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(dir.join("real/src")).unwrap();
+        fs::write(dir.join("real/src/port.rs"), "fn f() {}\n").unwrap();
+        std::os::unix::fs::symlink(dir.join("real"), dir.join("link")).unwrap();
+        let text = format!("SF:{}\nDA:1,1\n", dir.join("link/src/port.rs").display());
+        let found = parse_lcov(&text, &dir.join("real/src/port.rs"), "src/port.rs");
+        assert_eq!(found.map(|l| l.covered), Some(1));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn ranges_join_runs_of_lines() {
+        assert_eq!(ranges(&[]), "");
+        assert_eq!(ranges(&[4]), "4");
+        assert_eq!(ranges(&[4, 5, 6, 9, 11, 12]), "4-6, 9, 11-12");
     }
 }
