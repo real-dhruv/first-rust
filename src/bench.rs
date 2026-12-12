@@ -1,3 +1,5 @@
+// Modified by Dhruv Pawar (2026) from EL4CTEO/fast-anything; see NOTICE. MIT OR Apache-2.0.
+
 //! Times the whole app in rounds of original, original again (an A/A control) and Rust, rotated so
 //! drift hits every side equally. Wall time decides; CPU time shows what the ports cost in cores.
 
@@ -57,6 +59,38 @@ impl Spread {
     }
 }
 
+/// 95% bootstrap confidence interval of the median: 10 000 resamples with replacement, drawn from a
+/// fixed seed so the same rounds always give the same interval. None below three values, where
+/// resampling says nothing. With few rounds the interval is mostly the sample's own extremes: it
+/// narrows as rounds are added, which is what `bench --runs` is for.
+pub fn median_ci95(xs: &[f64]) -> Option<[f64; 2]> {
+    const RESAMPLES: usize = 10_000;
+    if xs.len() < 3 {
+        return None;
+    }
+    // SplitMix64
+    let mut state = 0x9E37_79B9_7F4A_7C15_u64;
+    let mut next = move || {
+        state = state.wrapping_add(0x9E37_79B9_7F4A_7C15);
+        let mut z = state;
+        z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+        z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+        z ^ (z >> 31)
+    };
+    let n = xs.len();
+    let mut draw = vec![0.0; n];
+    let mut medians = Vec::with_capacity(RESAMPLES);
+    for _ in 0..RESAMPLES {
+        for d in draw.iter_mut() {
+            *d = xs[(next() % n as u64) as usize];
+        }
+        draw.sort_by(f64::total_cmp);
+        medians.push(if n % 2 == 1 { draw[n / 2] } else { (draw[n / 2 - 1] + draw[n / 2]) / 2.0 });
+    }
+    medians.sort_by(f64::total_cmp);
+    Some([medians[RESAMPLES * 25 / 1000], medians[RESAMPLES * 975 / 1000 - 1]])
+}
+
 /// First and third quartile, computed like Python's statistics.quantiles(n=4) (exclusive).
 fn quartiles(xs: &[f64]) -> (f64, f64) {
     let mut v = xs.to_vec();
@@ -111,6 +145,9 @@ pub struct BenchResult {
     pub speedup: f64,
     pub speedup_q1: f64,
     pub speedup_q3: f64,
+    /// 95% bootstrap confidence interval of `speedup` (see [`median_ci95`]); None under three rounds.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub speedup_ci95: Option<[f64; 2]>,
     /// The original against itself in each round, in %: how much the app varies on its own.
     pub aa: Spread,
     /// Per-round wall seconds: original, original control, enabled ports.
@@ -429,7 +466,8 @@ fn summarize(wall: &[[f64; 3]], cpu: &[[Option<f64>; 3]]) -> BenchResult {
     let column = |i: usize| wall.iter().map(|w| w[i]).collect::<Vec<_>>();
     let change = |i: usize| wall.iter().map(|w| (w[i] / w[o] - 1.0) * 100.0).collect::<Vec<_>>();
     let (aa, rust) = (Spread::of(&change(c)), Spread::of(&change(r)));
-    let ratio = Spread::of(&wall.iter().map(|w| w[o] / w[r]).collect::<Vec<_>>());
+    let ratios = wall.iter().map(|w| w[o] / w[r]).collect::<Vec<_>>();
+    let ratio = Spread::of(&ratios);
     let cpu_column = |i: usize| cpu.iter().map(|c| c[i]).collect::<Option<Vec<f64>>>();
     let (cpu_before, cpu_after) = (cpu_column(o), cpu_column(r));
     let cpu_speedup = match (&cpu_before, &cpu_after) {
@@ -444,6 +482,7 @@ fn summarize(wall: &[[f64; 3]], cpu: &[[Option<f64>; 3]]) -> BenchResult {
         speedup: ratio.median,
         speedup_q1: ratio.q1,
         speedup_q3: ratio.q3,
+        speedup_ci95: median_ci95(&ratios),
         aa,
         change_pct: Some(rust),
         verdict: Some(verdict(&aa, &rust)),
@@ -621,6 +660,56 @@ mod tests {
         varies.see(false, b"took 0.1s\n");
         varies.see(true, b"took 1.3s\n");
         assert_eq!(varies.diff().as_deref(), Some(OUTPUT_VARIES));
+    }
+
+    #[test]
+    fn the_interval_needs_three_rounds() {
+        assert_eq!(median_ci95(&[]), None);
+        assert_eq!(median_ci95(&[2.0, 3.0]), None);
+        assert!(median_ci95(&[2.0, 3.0, 4.0]).is_some());
+    }
+
+    #[test]
+    fn identical_rounds_give_a_point_interval() {
+        assert_eq!(median_ci95(&[7.5; 9]), Some([7.5, 7.5]));
+    }
+
+    #[test]
+    fn the_interval_holds_the_median_and_stays_inside_the_sample() {
+        let xs = [95.0, 98.0, 101.0, 103.0, 104.0, 110.0, 112.0, 118.0, 120.0, 140.0];
+        let [lo, hi] = median_ci95(&xs).unwrap();
+        let median = Stats::of(&xs).median;
+        assert!(lo <= median && median <= hi, "{lo} {median} {hi}");
+        assert!(lo >= 95.0 && hi <= 140.0, "a bootstrap median can't leave the sample: {lo} {hi}");
+        assert!(lo < hi);
+    }
+
+    #[test]
+    fn the_same_rounds_give_the_same_interval() {
+        let xs = [1.0, 4.0, 2.0, 8.0, 5.0, 7.0];
+        assert!(median_ci95(&xs).is_some());
+        assert_eq!(median_ci95(&xs), median_ci95(&xs));
+    }
+
+    #[test]
+    fn more_rounds_narrow_the_interval() {
+        // the same spread of speedups, seen over 5 rounds and over 40
+        let few = [90.0, 100.0, 105.0, 110.0, 120.0];
+        let many: Vec<f64> = (0..8).flat_map(|_| few).collect();
+        let width = |xs: &[f64]| {
+            let [lo, hi] = median_ci95(xs).unwrap();
+            hi - lo
+        };
+        assert!(width(&many) < width(&few), "{} vs {}", width(&many), width(&few));
+    }
+
+    #[test]
+    fn summarize_reports_the_interval_of_the_paired_speedups() {
+        let wall: Vec<[f64; 3]> = (0..8).map(|i| [10.0 + i as f64 * 0.1, 10.0, 0.1 + i as f64 * 0.001]).collect();
+        let b = summarize(&wall, &[[None; 3]; 8]);
+        let [lo, hi] = b.speedup_ci95.expect("eight rounds");
+        assert!(lo <= b.speedup && b.speedup <= hi, "{lo} {} {hi}", b.speedup);
+        assert!(summarize(&wall[..2], &[[None; 3]; 2]).speedup_ci95.is_none());
     }
 
     #[test]

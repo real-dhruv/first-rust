@@ -359,6 +359,10 @@ pub fn bench(b: &BenchResult) {
     };
     let headline = bold(format!("{} {word}", times(x)));
     let mut detail = format!("median of {} rounds, {}–{}", b.runs, times(lo).trim_end_matches('×'), times(hi));
+    if let Some([a, z]) = b.speedup_ci95 {
+        let (a, z) = if word == "faster" { (a, z) } else { (1.0 / z, 1.0 / a) };
+        detail.push_str(&format!("; 95% CI {}–{}", times(a).trim_end_matches('×'), times(z)));
+    }
     if let Some(cpu) = b.cpu_note() {
         detail.push_str(&format!("; {cpu}"));
     }
