@@ -1,5 +1,6 @@
 /target
 **/.fast/target/
+**/.fast/target-cov/
 **/.fast/lib/
 examples/*/.fast/
 examples/swift-host/.build/

@@ -1,3 +1,4 @@
+# Modified by Dhruv Pawar (2026) from EL4CTEO/fast-anything; see NOTICE. MIT OR Apache-2.0.
 name: ci
 
 on:
@@ -19,9 +20,11 @@ jobs:
         shell: bash
     steps:
       - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@stable
+      # the version in rust-toolchain.toml, so CI builds what contributors build
+      - uses: dtolnay/rust-toolchain@master
         with:
-          components: clippy, rustfmt
+          toolchain: 1.100.1
+          components: clippy, rustfmt, llvm-tools
       - uses: actions/setup-python@v7
         with:
           python-version: ${{ matrix.python }}
@@ -64,6 +67,7 @@ jobs:
           clang++ -fsyntax-only -x c++ "$runtime/fa_prof.c"
       - run: cargo test
       - run: node --test npm/fast-anything/bin/fast-anything.test.js
+      - run: node --test benchmarks/suite.test.mjs
       - run: cargo build --release
       - name: end to end, SwiftPM and Xcode
         if: runner.os == 'macOS' && matrix.python == '3.15'
@@ -94,6 +98,12 @@ jobs:
           $fa port
           cp reference/lib.rs .fast/ports/$(ls .fast/ports)/src/lib.rs
           $fa verify
+          # line coverage isn't supported on Windows yet
+          if [ "$RUNNER_OS" != Windows ]; then
+            $fa verify --coverage --json > coverage-result.json
+            node -e "const r=require('./coverage-result.json'); const l=r.coverage.lines; if (!r.ok || !l || l.total < 1 || l.percent < 90) { console.error(r.coverage); process.exit(1) }"
+            $fa coverage
+          fi
           $fa enable
           python app.py
           $fa check --runs 3 --json > check-result.json
