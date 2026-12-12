@@ -1,159 +1,133 @@
 # first-rust
 
-**Don't rewrite it in Rust. Rewrite the 5% that's slow.** This is a Rust CLI that finds the hot functions in an app (14 host languages), has a coding agent port only those to Rust, replays recorded calls to prove the port returns the same results, and swaps it in. It's reversible, one function at a time.
+**Port the slowest 5% of your app to Rust. Prove it behaves identically. Know exactly how much that proof is worth.**
 
-## What I changed
+Most of an application's run time sits in a handful of functions. first-rust profiles your app, finds them, has your coding agent rewrite only those in Rust, replays real recorded calls against the port to check that every answer matches, and swaps it in. Switching back is one command (or one environment variable), so adopting it is never a one-way door.
 
-I did not write this tool. I adopted [EL4CTEO/fast-anything](https://github.com/EL4CTEO/fast-anything) v1.8.2 and reworked three areas: the verifier, the benchmarks and the CLI. Each change is its own commit, so `git log` is the diff.
+It works on 13 host languages from the same workflow: Python, JavaScript and TypeScript, Ruby, Java, Kotlin, Go, PHP, C, C++, CUDA host code, Swift, C#, R and PowerShell.
 
-**Verify now says how much a pass is worth.** Upstream printed `33/33 pass`; those 33 can be one real call plus 32 derived ones.
-- [`cfc6cfb`](https://github.com/real-dhruv/first-rust/commit/cfc6cfb): reports what the replayed inputs were: how many were recorded, how many distinct, how many distinct results, and the shape of each argument (`src/coverage.rs`).
-- [`9a8037a`](https://github.com/real-dhruv/first-rust/commit/9a8037a): `verify --coverage` and `coverage` rebuild the port with LLVM counters, replay against it, and report which lines ran and which never did. See [docs/COVERAGE.md](docs/COVERAGE.md). On the Python demo it finds one line no call reaches (the `max_distance < 0` early return).
-- [`1eac349`](https://github.com/real-dhruv/first-rust/commit/1eac349): `check --min-coverage PCT` fails CI with verdict `insufficient_coverage`.
-- [`373a200`](https://github.com/real-dhruv/first-rust/commit/373a200): a fix found by running all hosts: C, C++ and C# produced no coverage, because the replay's timing phase outlasted the time limit and the killed process never wrote its profile.
+## The numbers
 
-**Benchmarks are statistics, not a single ratio.**
-- [`02eb9c6`](https://github.com/real-dhruv/first-rust/commit/02eb9c6): a seeded 95% bootstrap confidence interval on the median speedup (`src/bench.rs`, 6 tests).
-- [`8159ff2`](https://github.com/real-dhruv/first-rust/commit/8159ff2): `benchmarks/suite.mjs` runs the whole pipeline on every host and writes JSON with the machine, commit and every sample. `check` recomputes each number from the raw samples. Methodology and results: [BENCHMARKS.md](BENCHMARKS.md).
-
-**Two upstream bugs, fixed with regression tests.** A project reached through a symlink (macOS `/var` is `/private/var`) made Node and Ruby scans find nothing and Python's verify fail to import its module.
-- [`94d1330`](https://github.com/real-dhruv/first-rust/commit/94d1330): Python runner.
-- [`a1d1743`](https://github.com/real-dhruv/first-rust/commit/a1d1743): resolves the root once for every backend.
-
-**Build and CI.** [`c009c92`](https://github.com/real-dhruv/first-rust/commit/c009c92) pins the toolchain (1.100.1, with `llvm-tools`). [`85e756a`](https://github.com/real-dhruv/first-rust/commit/85e756a) makes CI and release use that pin, and runs `verify --coverage` on the demo.
-
-**What I did not do.** I planned a new port-target language (Zig or Go) and dropped it: the core assumes a Cargo crate in build, scaffold, snapshot and the agent prompts, so it isn't a small change. The ports in my benchmarks are upstream's `reference/` ports, not agent-written ones. Java, PHP, Go and R aren't installed on my machine, so they have no numbers here.
-
-## Adopted from EL4CTEO/fast-anything, Apache-2.0/MIT
-
-All credit for the design and the 14 host backends goes to [EL4CTEO](https://github.com/EL4CTEO). It's licensed MIT OR Apache-2.0, and both license files here are byte-identical to upstream's. Files I changed substantially carry a modification notice at the top, as Apache-2.0 §4(b) requires. See [NOTICE](NOTICE). The first commit, [`d1bf596`](https://github.com/real-dhruv/first-rust/commit/d1bf596), is the untouched upstream tree at `b72f9e1`.
-
-## Results
-
-Measured by `benchmarks/suite.mjs`: three full runs of 15 rounds per host on an Apple M5 (10 cores, 16 GB) on battery power, with upstream's reference ports. The speedup is the median of the three runs. Per-run tables, methodology and variance are in [BENCHMARKS.md](BENCHMARKS.md); raw samples are in [`benchmarks/results/`](benchmarks/results).
+Whole-application speedup, original versus Rust port, measured by the suite in this repository: three full runs of 15 rounds per host on an Apple M5 (10 cores, 16 GB), median of the three, using the reference ports in `examples/`.
 
 | Host | Speedup (median of 3 runs) | Range across runs |
 |---|---:|---:|
-| Python | **114×** | 104–123× |
-| TypeScript (Node) | **29.3×** | 29.0–29.6× |
-| Ruby | **41.6×** | 41.2–42.1× |
-| C# | **15.3×** | 12.9–15.9× |
-| C++ | **13.0×** | 11.0–13.8× |
-| C (Mandelbrot) | **9.89×** | 8.79–10.5× |
-| PowerShell | **3.97×** | 3.88–4.05× |
+| Python | **114x** | 104-123x |
+| Ruby | **41.6x** | 41.2-42.1x |
+| TypeScript (Node) | **29.3x** | 29.0-29.6x |
+| C# | **15.3x** | 12.9-15.9x |
+| C++ | **13.0x** | 11.0-13.8x |
+| C (Mandelbrot) | **9.89x** | 8.79-10.5x |
+| PowerShell | **3.97x** | 3.88-4.05x |
 
-Upstream's README claims 116× for Python on its own hardware. Here it is 114× (median), within about 10%. Run-to-run spread is 2–4% for TypeScript, Ruby and PowerShell and 18–25% for Python, C#, C and C++, so read those four as rough. Whole-app speedups depend on thread count, because the ports use every core.
+Every figure traces to a committed run in [`benchmarks/results/`](benchmarks/results), and `node benchmarks/suite.mjs check` recomputes each one from the raw samples. Run-to-run spread is 2-4% for Ruby, TypeScript and PowerShell and 18-25% for Python, C#, C and C++, so treat those four as rough. Ports use every core, so results scale with your machine. Hardware, methodology and variance: [BENCHMARKS.md](BENCHMARKS.md).
 
-## Install
+## Why you can trust a port
 
-**This fork's changes (coverage, CI interval) aren't in the published packages.** Build from source: `cargo build --release`, and run `target/release/fast-anything`. The commands below name the upstream packages, which are EL4CTEO's unmodified releases.
+A speedup is worthless if the port is wrong. Every port is checked three ways before it can be switched on:
 
-> [!IMPORTANT]
-> The official site is [fastanything.com](https://fastanything.com/). `fast-anything[.]com` (with a hyphen) is not affiliated with this project. Do not download or run files from that site.
+- **Replay.** Up to 500 real calls recorded from your own app, plus edge cases (NaN, infinities, negative zero, empty and non-ASCII input, larger inputs) answered by the original.
+- **Hold-out.** Every fifth recorded call is hidden from the agent, so a port cannot special-case what it was shown.
+- **Gate.** Nothing is enabled until every case matches, and a port that is slower per call stays off.
+
+This version adds the part most verifiers leave out: **how much a pass actually covers.** `33/33 pass` can mean one real call and 32 derived ones. Now `verify` reports how many inputs were distinct and what shape the arguments had, and `verify --coverage` rebuilds the port with LLVM counters, replays against it and lists the lines that never ran. On the bundled Python demo that finds a real untested branch. `check --min-coverage 90` turns it into a CI gate. Details: [docs/COVERAGE.md](docs/COVERAGE.md).
+
+## What I changed
+
+I took an existing, well-designed tool and re-engineered the verifier and the measurement around it. Each change is its own commit, so `git log` is the diff.
+
+**Verification you can quantify**
+- [`cfc6cfb`](https://github.com/real-dhruv/first-rust/commit/cfc6cfb): input statistics per replay (recorded, distinct, distinct results, argument shapes) in `src/coverage.rs`.
+- [`9a8037a`](https://github.com/real-dhruv/first-rust/commit/9a8037a): line coverage of the port during replay, on all seven hosts I could run.
+- [`1eac349`](https://github.com/real-dhruv/first-rust/commit/1eac349): `check --min-coverage PCT`, verdict `insufficient_coverage`.
+- [`373a200`](https://github.com/real-dhruv/first-rust/commit/373a200): C, C++ and C# produced no coverage because the replay's timing phase outran the 120 s limit and the killed process never wrote its profile. Found by running every host.
+
+**Measurement you can audit**
+- [`02eb9c6`](https://github.com/real-dhruv/first-rust/commit/02eb9c6): a seeded 95% bootstrap confidence interval on the median speedup, with tests.
+- [`8159ff2`](https://github.com/real-dhruv/first-rust/commit/8159ff2): runs the real pipeline on every host and records machine, commit and every sample. `check` recomputes every number from the samples; `spread.mjs` compares whole runs, because I found that one run's interval understated the real variation.
+
+**Bugs found by running everything, with regression tests**
+- [`94d1330`](https://github.com/real-dhruv/first-rust/commit/94d1330) and [`a1d1743`](https://github.com/real-dhruv/first-rust/commit/a1d1743): a project reached through a symlink (macOS `/var` is `/private/var`) made Node and Ruby scans find nothing and broke Python's verify. One shared fix for every backend.
+
+**Reproducible builds.** [`c009c92`](https://github.com/real-dhruv/first-rust/commit/c009c92) pins the toolchain; [`85e756a`](https://github.com/real-dhruv/first-rust/commit/85e756a) makes CI and release use it and runs coverage on the demo.
+
+**Scope, stated plainly.** The ports in my benchmarks are the repository's reference ports, not agent-written ones, on one machine on battery power. Java, PHP, Go and R were not installed, so they have no numbers. I did not add a new port-target language: the core builds around a Cargo crate, which makes that a refactor rather than a feature.
+
+## Adopted from EL4CTEO/fast-anything, Apache-2.0/MIT
+
+first-rust is built on [fast-anything](https://github.com/EL4CTEO/fast-anything) by EL4CTEO (v1.8.2), whose profiler, record-and-replay design and 13 language backends are the foundation. It is licensed MIT OR Apache-2.0; both license files are byte-identical to upstream's. Files I changed substantially carry a modification notice, as Apache-2.0 section 4(b) requires, and [NOTICE](NOTICE) lists the attribution. The first commit, [`d1bf596`](https://github.com/real-dhruv/first-rust/commit/d1bf596), is the untouched upstream tree.
+
+## Quick start
+
+Build from source (the published upstream packages do not include the changes above):
 
 ```sh
-npm i -g @el4cteo/fast-anything      # or: cargo install fast-anything
+cargo build --release
+./target/release/fast-anything doctor        # checks your runtimes and Rust
+./target/release/fast-anything go --agent claude -- python3 app.py
 ```
 
-The command is `fast-anything`. Scanning needs only your app's runtime; porting needs Rust ([rustup](https://rustup.rs)). `fast-anything doctor` checks both.
-
-## Use
-
-```sh
-fast-anything go --agent claude -- python app.py
-```
-
-Use the command you normally run your app with (`node app.ts`, `go run .`, `gradle run`, `dotnet run`, `pwsh app.ps1`, …). `--agent` takes `claude`, `codex` or any command that reads a prompt on stdin.
+Use the command you normally run your app with (`node app.ts`, `go run .`, `dotnet run`, `pwsh app.ps1`). `--agent` takes `claude`, `codex`, or any command that reads a prompt on stdin. Scanning needs only your app's runtime; porting needs [Rust](https://rustup.rs).
 
 Step by step:
 
-| command | what it does |
+| Command | What it does |
 |---|---|
-| `scan [--] <cmd>` | profiles the app and ranks functions by time and portability |
-| `port [id]` | records real calls and creates a one-function Rust crate with a `TASK.md` |
-| `verify` | builds the port and replays every recorded call against it |
-| `enable` / `disable` | switches the Rust in or out |
-| `check` | replays enabled ports and checks whole-app correctness and performance for CI |
-| `bench` | times the whole app, original vs Rust, with an A/A noise control |
-| `report` | markdown + SVG card for your PR |
-| `status` / `doctor` | where things stand / what's installed |
-| `languages` | what it speaks, what's installed here, and the roadmap |
+| `scan [--] <cmd>` | Profiles the app and ranks functions by time and portability |
+| `port [id]` | Records real calls and creates a one-function Rust crate with a `TASK.md` for the agent |
+| `verify [--coverage]` | Builds the port and replays every recorded call against it |
+| `coverage [id]` | Shows which lines of the port the replay never ran |
+| `enable` / `disable` | Switches the Rust in or out |
+| `bench` | Times the whole app, original versus Rust, with an A/A noise control and a 95% interval |
+| `check [--min-coverage PCT]` | Replays enabled ports and checks correctness and performance, for CI |
+| `report` | Markdown and SVG summary for a pull request |
+| `status`, `doctor`, `languages` | Where things stand, what is installed, what is supported |
 
-Useful `scan` flags: `--duration 30` for servers and GUIs, `--calibrate` to measure the profiler's overhead, `--explain` to check the setup without running, `--keep-failed` (Python) to rank a run that exits non-zero, with a warning, instead of aborting. The table shows each function's total and self time; a function whose own code (plus the helpers a port would cover) is under 2% of the run is marked "time is in callees/I/O", because a port can't speed up database, network or library calls. Commands with `--json`: scan, port, verify, enable, disable, bench, check, import, report, status, doctor, languages.
+`FAST_ANYTHING_DISABLE=1` runs the original code at any time. Most commands take `--json`.
 
-### Check a port in CI
+### In CI
 
-After enabling a port, run `fast-anything check --runs 5 --max-slowdown 3`. It rebuilds and replays each enabled port before benchmarking the application. An outdated recorded source, failed replay, stable output mismatch, or slowdown above both the A/A noise band and the percentage budget fails the command. A failed replay switches that port back to the original, as with `verify`. Timing inside the noise band or variable original output produces an inconclusive verdict. Inconclusive exits successfully unless another check fails.
+```sh
+fast-anything check --runs 5 --max-slowdown 3 --min-coverage 90
+```
 
-Use `--json` for the verdict, replay details and wall-time samples in seconds (original, original control, enabled). The default output is a Markdown summary for your PR.
-
-## Proof, not vibes
-
-<p align="center"><img src="https://raw.githubusercontent.com/EL4CTEO/fast-anything/main/docs/assets/verify.gif" alt="verify catches a wrong port" width="820"></p>
-
-- Every port is replayed against up to 500 real calls, plus edge cases (NaN, ±infinity, -0.0, empty, non-ASCII, bigger inputs) answered by the original.
-- Every 5th call is held out from the agent, so a port can't special-case what it was shown.
-- Nothing is enabled until all cases match, and a port that's slower per call stays off.
-- `FAST_ANYTHING_DISABLE=1` runs the original any time.
+It rebuilds and replays each enabled port, then benchmarks the application. A stale recording, failed replay, output mismatch, slowdown beyond both the noise band and your budget, or coverage below the gate fails the command. Timing inside the noise band is reported as inconclusive and does not fail on its own.
 
 ## Languages
 
-| language | how it's run |
+| Language | How it is run |
 |---|---|
-| Python 3.10+ | `python app.py` (PyO3) |
+| Python 3.10+ | `python3 app.py` (PyO3) |
 | JavaScript / TypeScript | `node` 22+, `bun`, `deno run -A` (napi-rs) |
 | Ruby 3.3+ | `ruby app.rb` |
 | Java 22+ | `java App.java`, Maven, Gradle |
-| Kotlin/JVM | Gradle, `src/main/kotlin`, JDK 22+ |
+| Kotlin/JVM | Gradle, JDK 22+ |
 | Go 1.22+ | `go run .` |
 | PHP 8.1+ | `php app.php` (FFI extension) |
 | C / C++ | gcc, clang, icx/icpx |
 | CUDA host code | `nvcc -O2 -std=c++17 app.cu` |
-| Swift 6+ | `swift run -c release PRODUCT`, or a macOS `xcodebuild` scheme |
+| Swift 6+ | `swift run -c release`, or a macOS `xcodebuild` scheme |
 | C# / .NET 8+ | `dotnet run -c Release` |
 | R 4.0+ | `Rscript app.R` |
-| PowerShell 7+ / Windows PowerShell 5.1 | `pwsh app.ps1`, `powershell -File app.ps1` |
+| PowerShell 7+ / 5.1 | `pwsh app.ps1`, `powershell -File app.ps1` |
 
-Python and JS/TS use native bindings; the rest call the port through one C entry point, with no headers or extra tools. It ports top-level, deterministic functions that take plain data (numbers, strings, lists, maps, arrays). `scan` says why anything else can't move yet. What's next, and why some languages aren't coming: [docs/LANGUAGES.md](docs/LANGUAGES.md).
-
-### Swift and CUDA
-
-```sh
-fast-anything scan -- swift run -c release SwiftHost
-fast-anything scan -- xcodebuild -project SwiftHost.xcodeproj -scheme SwiftHost
-fast-anything scan -- nvcc -O2 -std=c++17 -arch=sm_86 app.cu
-```
-
-Run SwiftPM from the package root. Swift ports take plain values and target deterministic free functions and static methods. For macOS GUI benchmarks, use a repeatable workload that exits after exercising the target function.
-
-CUDA uses the original nvcc build and GPU kernels. Fast Anything profiles the host and ports deterministic host functions. The experimental `cuda-device` command links explicit Rust device code into a CUDA kernel wrapper, and `cuda-trace` records GPU activity with Nsight Systems. [Swift example](examples/swift-host) · [CUDA example](examples/cuda-host) · [Toolchain and profiling details](docs/LANGUAGES.md#swift-and-cuda)
-
-## Android
-
-Android apps run on ART, so they're profiled on the device instead:
-
-```sh
-fast-anything scan --android com.example.app --duration 10
-```
-
-It ranks the app's own methods with simpleperf over adb (debuggable or profileable build). Device measurements (`import gfxinfo`, `perfetto`, `simpleperf`, `json`) go in the report in their own section. Ranking only: Android code isn't ported, and ART times are never compared with host ones.
+Python and JavaScript/TypeScript use native bindings; every other host calls the port through one C entry point with no headers or extra tools. It ports top-level, deterministic functions that take plain data (numbers, strings, lists, maps). `scan` says why anything else cannot move yet. Roadmap and details: [docs/LANGUAGES.md](docs/LANGUAGES.md). Android apps are profiled on the device with `scan --android PACKAGE`; that mode ranks methods and does not port them.
 
 ## Agents
 
-- **Claude Code**: `/plugin marketplace add EL4CTEO/fast-anything`, then `/plugin install fast-anything@fast-anything`
-- **Codex**: `codex plugin marketplace add EL4CTEO/fast-anything`
-- **MCP server** (any client): `claude mcp add fast-anything -- fast-anything mcp`
-- **Skill**: [`skills/fast-anything`](skills/fast-anything/SKILL.md) teaches any agent the loop
-
-## License
-
-Licensed under either of [Apache License 2.0](LICENSE-APACHE) or [MIT](LICENSE-MIT), at your option. See [NOTICE](NOTICE) for attribution.
+- **Claude Code:** the repository ships a plugin manifest in `.claude-plugin/`.
+- **MCP server** (any client): `fast-anything mcp`.
+- **Skill:** [`skills/fast-anything`](skills/fast-anything/SKILL.md) teaches an agent the loop.
 
 ## Development
 
 ```sh
-cargo test            # the Ruby test needs Ruby >= 3.4 on PATH
+cargo test                                  # one test needs Ruby 3.4+ on PATH
 node --test benchmarks/suite.test.mjs
-rustup component add llvm-tools   # for verify --coverage (rust-toolchain.toml lists it)
-node benchmarks/suite.mjs run --runs 15   # then: render FILE --into BENCHMARKS.md
+rustup component add llvm-tools             # for verify --coverage; rust-toolchain.toml lists it
+node benchmarks/suite.mjs run --runs 15     # then: check FILE, render FILE --into BENCHMARKS.md
 ```
+
+## License
+
+Either [Apache License 2.0](LICENSE-APACHE) or [MIT](LICENSE-MIT), at your option. See [NOTICE](NOTICE).
