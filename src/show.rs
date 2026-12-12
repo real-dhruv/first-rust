@@ -1,3 +1,5 @@
+// Modified by Dhruv Pawar (2026) from EL4CTEO/fast-anything; see NOTICE. MIT OR Apache-2.0.
+
 //! How results look in the terminal.
 
 use crate::android::ImportOut;
@@ -248,6 +250,7 @@ pub fn verify(id: &str, v: &Verify) {
         } else {
             ui::ok(format!("{}/{} recorded calls give the same result", v.passed, v.total));
         }
+        replayed_inputs(v);
         if let Some(w) = crate::pipeline::no_holdout_warning(v.total - v.derived, v.held_out) {
             ui::warn(w);
         }
@@ -277,6 +280,29 @@ pub fn verify(id: &str, v: &Verify) {
         ui::line(format!("    {}", f.call));
         ui::line(format!("      expected {}", green(&f.expected)));
         ui::line(format!("      got      {}", red(&f.got)));
+    }
+}
+
+/// What the replay fed the port, so a pass is read against how much it was tested with.
+fn replayed_inputs(v: &Verify) {
+    let Some(c) = &v.coverage else { return };
+    let i = &c.inputs;
+    let repeats = match i.duplicates() {
+        0 => String::new(),
+        n => format!(" ({n} repeat{})", if n == 1 { "" } else { "s" }),
+    };
+    ui::line(dim(format!(
+        "  inputs: {} distinct of {} recorded{repeats}; {} distinct result{}",
+        i.distinct,
+        i.recorded,
+        i.distinct_results,
+        if i.distinct_results == 1 { "" } else { "s" }
+    )));
+    for a in i.args.iter().take(4) {
+        ui::line(dim(format!("    arg {}: {}", a.position + 1, a.describe())));
+    }
+    if i.args.len() > 4 {
+        ui::line(dim(format!("    … and {} more", i.args.len() - 4)));
     }
 }
 

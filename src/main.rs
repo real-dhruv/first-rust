@@ -1,3 +1,5 @@
+// Modified by Dhruv Pawar (2026) from EL4CTEO/fast-anything; see NOTICE. MIT OR Apache-2.0.
+
 //! fast-anything: find the slow 5% of your app, rewrite just that in Rust, prove it behaves the same.
 
 mod agent;
@@ -6,6 +8,7 @@ mod backend;
 mod bench;
 mod cfamily;
 mod check;
+mod coverage;
 mod csharp;
 mod cuda;
 mod device;

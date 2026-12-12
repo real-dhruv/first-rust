@@ -1,7 +1,10 @@
+// Modified by Dhruv Pawar (2026) from EL4CTEO/fast-anything; see NOTICE. MIT OR Apache-2.0.
+
 //! The steps (scan, port, verify, enable, bench, report) shared by the CLI and the MCP server.
 
 use crate::backend::{self, Lang};
 use crate::bench::{self, BenchResult};
+use crate::coverage::{self, Coverage};
 use crate::hotspot::{self, Hotspot};
 use crate::report::{self, ReportOut};
 use crate::state::{Ctx, Port, Verify};
@@ -367,6 +370,7 @@ pub fn verify(root: &Path, id: Option<&str>) -> Result<(String, Verify)> {
             let visible = util::count_lines(&ctx.crate_dir(&port).join("recordings.jsonl"));
             let mut v = port.lang.verify(&ctx, &port)?;
             backend::finish_replay(&ctx, &port, visible, &mut v)?;
+            v.coverage = Some(Coverage { inputs: replayed_inputs(&ctx, &port) });
             v
         }
     };
@@ -390,6 +394,13 @@ pub fn verify(root: &Path, id: Option<&str>) -> Result<(String, Verify)> {
     }
     ctx.save()?;
     Ok((id, v))
+}
+
+/// The inputs a verify replayed: the recorded calls kept in the crate plus the ones held out of it.
+fn replayed_inputs(ctx: &Ctx, port: &Port) -> coverage::Inputs {
+    let read = |path: PathBuf| fs::read_to_string(path).unwrap_or_default();
+    let text = read(ctx.crate_dir(port).join("recordings.jsonl")) + "\n" + &read(ctx.holdout(port));
+    coverage::inputs(text.lines())
 }
 
 /// Verify every port; an enabled one that fails is switched back, as with a single verify.
@@ -1056,6 +1067,21 @@ mod tests {
         let err = enable(&root, Some("demo"), false).unwrap_err();
         assert!(err.to_string().contains("Rust changed since it passed verify"), "{err}");
         assert!(!Ctx::open(&root).unwrap().state.ports["demo"].enabled);
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn replayed_inputs_join_the_crate_recordings_and_the_held_out_calls() {
+        let (root, port) = project("inputs");
+        let ctx = Ctx::open(&root).unwrap();
+        fs::write(root.join(&port.crate_dir).join("recordings.jsonl"), "{\"args\":[1],\"result\":2}\n").unwrap();
+        let none = replayed_inputs(&ctx, &port);
+        assert_eq!((none.stored, none.recorded), (1, 1), "no held-out file is fine");
+
+        fs::create_dir_all(ctx.holdout(&port).parent().unwrap()).unwrap();
+        fs::write(ctx.holdout(&port), "{\"args\":[5],\"result\":6}\n{\"args\":[1],\"result\":2}\n").unwrap();
+        let both = replayed_inputs(&ctx, &port);
+        assert_eq!((both.stored, both.recorded, both.distinct, both.duplicates()), (3, 3, 2, 1));
         let _ = fs::remove_dir_all(root);
     }
 

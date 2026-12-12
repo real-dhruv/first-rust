@@ -1,3 +1,5 @@
+// Modified by Dhruv Pawar (2026) from EL4CTEO/fast-anything; see NOTICE. MIT OR Apache-2.0.
+
 //! Everything fast-anything knows about a project, kept in <project>/.fast/state.json.
 
 use crate::backend::Lang;
@@ -81,6 +83,9 @@ pub struct Verify {
     pub source_hash: Option<String>,
     /// The port was switched on and this verify failed, so the app is back on the original code.
     pub switched_off: bool,
+    /// What the replayed inputs covered; None in results saved before it was measured.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub coverage: Option<crate::coverage::Coverage>,
 }
 
 /// The forms a source may take in the file: as recorded, or with const and let swapped (a Node
