@@ -1,3 +1,5 @@
+// Modified by Dhruv Pawar (2026) from EL4CTEO/fast-anything; see NOTICE. MIT OR Apache-2.0.
+
 //! The bridge shared by every language that calls its port through a C entry point (Ruby, Go,
 //! PHP, Java, C#): the crate (JSON in, JSON out), the replay check, temporary edits that always get
 //! undone, and the blocks fast-anything puts inside a function's body.
@@ -259,6 +261,15 @@ struct ReplayJob {
     loose_empty: bool,
     #[serde(default = "half")]
     budget: f64,
+    /// Whether to time the port after checking it. Off when the port was built with coverage counters: the
+    /// numbers mean nothing there, and the repeated passes can outlast the replay limit, where the child is
+    /// killed before it writes its profile.
+    #[serde(default = "yes")]
+    timing: bool,
+}
+
+fn yes() -> bool {
+    true
 }
 
 fn half() -> f64 {
@@ -279,6 +290,8 @@ pub fn verify(ctx: &Ctx, port: &Port, loose_empty: bool) -> Result<Verify> {
     let job = json!({
         "lib": ctx.lib_dir().join(lib), "cases": replay.cases, "meta": dir.join("recordings.meta.json"),
         "func": port.func, "out": out, "loose_empty": loose_empty,
+        // set only by coverage::measure, around the replay of the instrumented build
+        "timing": std::env::var_os("LLVM_PROFILE_FILE").is_none(),
     });
     let job_path = dir.join("job-verify.json");
     fs::write(&job_path, serde_json::to_vec_pretty(&job)?)?;
@@ -430,7 +443,7 @@ pub fn replay(job_path: &Path) -> Result<()> {
         .ok()
         .and_then(|t| serde_json::from_str::<Value>(&t).ok())
         .and_then(|m| m["original_ns"].as_f64());
-    if let Some(original_ns) = original_ns.filter(|n| *n > 0.0 && failed == 0 && !inputs.is_empty()) {
+    if let Some(original_ns) = original_ns.filter(|n| *n > 0.0 && failed == 0 && !inputs.is_empty() && job.timing) {
         let rust_ns = match &time {
             Some(time) => {
                 let all = serde_json::to_vec(&typed_inputs)?;
@@ -710,6 +723,15 @@ pub fn sibling(file: &Path, name: &str) -> Result<PathBuf> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_replay_job_times_the_port_unless_told_not_to() {
+        let base = r#"{"lib": "l", "cases": "c", "meta": "m", "func": "f", "out": "o""#;
+        let timed: ReplayJob = serde_json::from_str(&format!("{base}}}")).unwrap();
+        let untimed: ReplayJob = serde_json::from_str(&format!(r#"{base}, "timing": false}}"#)).unwrap();
+        assert!(timed.timing, "jobs written before the field existed still time the port");
+        assert!(!untimed.timing);
+    }
+
     use super::*;
 
     #[test]

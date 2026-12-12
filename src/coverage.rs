@@ -300,6 +300,7 @@ pub fn measure(ctx: &Ctx, port: &Port) -> Result<Lines> {
     let _ = fs::remove_dir_all(&work);
     fs::create_dir_all(&work)?;
     let object = replay_instrumented(ctx, port, &work);
+    remove_build_profiles(&dir);
     // the app must run the normal build again, whatever the replay did
     let restored = backend::build(ctx, port);
     let object = object?;
@@ -328,6 +329,19 @@ pub fn measure(ctx: &Ctx, port: &Port) -> Result<Lines> {
     let file = port.lang.port_file();
     parse_lcov(&String::from_utf8_lossy(&report.stdout), &dir.join("src").join(file), &format!("src/{file}"))
         .with_context(|| format!("llvm-cov reported no lines for src/{file}"))
+}
+
+/// The build runs rustc's own proc-macros (serde_derive) with the counters on, and they leave a
+/// default_*.profraw in the crate folder: they describe the macros, not the port.
+fn remove_build_profiles(crate_dir: &Path) {
+    let Ok(entries) = fs::read_dir(crate_dir) else { return };
+    for e in entries.flatten() {
+        let name = e.file_name();
+        let name = name.to_string_lossy();
+        if name.starts_with("default_") && name.ends_with(".profraw") {
+            let _ = fs::remove_file(e.path());
+        }
+    }
 }
 
 /// Builds the counting port, replays the stored calls against it with the profiles going to `work`, and
