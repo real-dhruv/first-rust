@@ -1,3 +1,5 @@
+// Modified by Dhruv Pawar (2026) from EL4CTEO/fast-anything; see NOTICE. MIT OR Apache-2.0.
+
 //! Python backend: profile with cProfile, record real calls, scaffold a PyO3 crate, build it,
 //! replay the recordings against it, and swap it in with a small reversible shim.
 
@@ -1589,6 +1591,44 @@ sys.exit(1 if fails else 0)
             .unwrap();
         let _ = fs::remove_dir_all(&dir);
         assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    }
+
+    /// macOS keeps temp folders behind /var -> /private/var: the project is given as /var/x/y, while the
+    /// interpreter's cwd is /private/var/x/y. A base worked out between those two spellings counted `..`
+    /// steps that the kernel then applied to the real path, and led nowhere. The alias is shallower than the
+    /// real folder here, as /var/... is: a deeper alias gives more `..` steps than the real path has
+    /// folders, and the kernel stops at the root, which happens to be where the base is.
+    #[cfg(unix)]
+    #[test]
+    fn a_project_reached_through_a_symlink_keeps_a_base_that_resolves() {
+        let Some(python) = ["python3", "python"]
+            .into_iter()
+            .find(|p| Command::new(p).arg("--version").output().is_ok_and(|o| o.status.success()))
+        else {
+            eprintln!("no python on PATH, skipping");
+            return;
+        };
+        let tmp = std::env::temp_dir().join(format!("fa-py-alias-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        let real = tmp.join("deep/er/real");
+        fs::create_dir_all(&real).unwrap();
+        std::os::unix::fs::symlink(&real, tmp.join("alias")).unwrap();
+        fs::write(real.join("work.py"), "def crunch(n):\n    return sum(i * i for i in range(n))\n").unwrap();
+        fs::write(
+            real.join("app.py"),
+            "from work import crunch\nif __name__ == '__main__':\n    print(sum(crunch(500) for _ in range(50)))\n",
+        )
+        .unwrap();
+        let alias = tmp.join("alias");
+        crate::pipeline::scan(&alias, vec![python.into(), "app.py".into()], None).unwrap();
+        let ctx = Ctx::open(&alias).unwrap();
+        assert_eq!(
+            fs::canonicalize(ctx.base_dir()).unwrap(),
+            fs::canonicalize(&real).unwrap(),
+            "the base {:?} must lead back to the project",
+            ctx.state.base
+        );
+        let _ = fs::remove_dir_all(&tmp);
     }
 
     #[test]

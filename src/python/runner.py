@@ -1,3 +1,4 @@
+# Modified by Dhruv Pawar (2026) from EL4CTEO/fast-anything; see NOTICE. MIT OR Apache-2.0.
 """Python side of fast-anything.
 
 The fast-anything CLI copies this file to <project>/.fast/runner.py and runs it as
@@ -963,6 +964,10 @@ def cmd_profile(job, argv):
 
     try:
         base_rel = os.path.relpath(base, root)
+        if os.path.realpath(os.path.join(root, base_rel)) != os.path.realpath(base):
+            # root and base spell one folder two ways (macOS: /var -> /private/var): the ".." steps between
+            # the spellings are applied to the real path and lead elsewhere, so compare the real paths
+            base_rel = os.path.relpath(os.path.realpath(base), os.path.realpath(root))
     except ValueError:
         base_rel = base
     with open(job["out"], "w", encoding="utf-8") as f:
