@@ -1,6 +1,12 @@
+// Modified by Dhruv Pawar (2026) from EL4CTEO/fast-anything; see NOTICE. MIT OR Apache-2.0.
+
 //! CI check for the ports currently running in an application.
 use crate::bench::{BenchResult, OUTPUT_VARIES, Verdict};
-use crate::{pipeline, show, state::Ctx, ui};
+use crate::{
+    pipeline, show,
+    state::{Ctx, Verify},
+    ui,
+};
 use anyhow::{Result, ensure};
 use serde_json::{Value, json};
 use std::path::Path;
@@ -24,14 +30,19 @@ fn version(root: &Path, cmd: &str, args: &[&str]) -> Option<String> {
     output.status.success().then(|| String::from_utf8_lossy(&output.stdout).trim().to_owned())
 }
 
-fn evaluate(root: &Path, runs: usize, budget: f64) -> Result<Value> {
+/// The percentage of a port's lines the replay ran, if verify measured it.
+fn line_coverage(v: &Verify) -> Option<f64> {
+    v.coverage.as_ref()?.lines.as_ref().map(|l| l.percent)
+}
+
+fn evaluate(root: &Path, runs: usize, budget: f64, min_coverage: Option<f64>) -> Result<Value> {
     ensure!(runs >= 3, "check needs at least three measured rounds");
     ensure!(budget.is_finite() && budget >= 0.0, "--max-slowdown must be a finite nonnegative percentage");
     let ctx = Ctx::open(root)?;
     let enabled: Vec<_> = ctx.state.ports.values().filter(|p| p.enabled).collect();
     ensure!(!enabled.is_empty(), "enable a verified port before running check");
     let mut ports = Vec::new();
-    let mut failed = false;
+    let (mut failed, mut under) = (false, false);
     for port in enabled {
         if !root.join(&port.file).is_file() || ctx.stale(port) {
             ports.push(
@@ -40,24 +51,39 @@ fn evaluate(root: &Path, runs: usize, budget: f64) -> Result<Value> {
             failed = true;
             continue;
         }
-        let (id, v) = pipeline::verify(root, Some(&port.id))?;
+        let opts = pipeline::VerifyOpts { coverage: min_coverage.is_some() };
+        let (id, v) = pipeline::verify_with(root, Some(&port.id), opts)?;
         failed |= !v.ok();
-        ports.push(show::verify_json(&id, &v));
+        let mut entry = show::verify_json(&id, &v);
+        if let Some(min) = min_coverage
+            && v.ok()
+        {
+            let enough = line_coverage(&v).is_some_and(|got| got >= min);
+            under |= !enough;
+            entry["coverage_ok"] = json!(enough);
+        }
+        ports.push(entry);
     }
-    let bench = if failed { None } else { Some(pipeline::bench(root, runs)?) };
-    let verdict = bench.as_ref().map_or("verification_failed", |b| performance(b, budget));
+    let bench = if failed || under { None } else { Some(pipeline::bench(root, runs)?) };
+    let verdict = if failed {
+        "verification_failed"
+    } else if under {
+        "insufficient_coverage"
+    } else {
+        bench.as_ref().map_or("verification_failed", |b| performance(b, budget))
+    };
     Ok(json!({
         "ok": matches!(verdict, "pass" | "inconclusive"), "verdict": verdict,
-        "max_slowdown_pct": budget, "ports": ports, "bench": bench,
+        "max_slowdown_pct": budget, "min_coverage_pct": min_coverage, "ports": ports, "bench": bench,
         "revision": version(root, "git", &["rev-parse", "--verify", "HEAD"]),
         "rustc": version(root, "rustc", &["--version"]), "runtime": ctx.state.runtime,
         "fast_anything_version": env!("CARGO_PKG_VERSION")
     }))
 }
 
-pub fn run(root: &Path, runs: usize, budget: f64, json_output: bool) -> Result<()> {
+pub fn run(root: &Path, runs: usize, budget: f64, min_coverage: Option<f64>, json_output: bool) -> Result<()> {
     ui::set_quiet(true);
-    let result = evaluate(root, runs, budget);
+    let result = evaluate(root, runs, budget, min_coverage);
     if let Err(e) = &result
         && json_output
     {
@@ -79,6 +105,15 @@ pub fn run(root: &Path, runs: usize, budget: f64, json_output: bool) -> Result<(
                         "- `{id}`: {}/{} cases passed ({} derived, {} held out)",
                         p["passed"], p["total"], p["derived"], p["held_out"]
                     );
+                    if let Some(min) = min_coverage {
+                        match p["coverage"]["lines"]["percent"].as_f64() {
+                            Some(got) => println!("  - {got:.1}% of the port's lines ran (at least {min}% required)"),
+                            None => println!(
+                                "  - line coverage unavailable: {}",
+                                p["coverage"]["unavailable"].as_str().unwrap_or("not measured")
+                            ),
+                        }
+                    }
                 }
             }
         }
@@ -98,6 +133,25 @@ pub fn run(root: &Path, runs: usize, budget: f64, json_output: bool) -> Result<(
 mod tests {
     use super::*;
     use crate::bench::Spread;
+
+    #[test]
+    fn line_coverage_reads_the_measured_percentage_only() {
+        use crate::coverage::{Coverage, Lines};
+        let measured = Verify {
+            coverage: Some(Coverage {
+                lines: Some(Lines { percent: 87.5, ..Lines::default() }),
+                ..Coverage::default()
+            }),
+            ..Verify::default()
+        };
+        assert_eq!(line_coverage(&measured), Some(87.5));
+        assert_eq!(line_coverage(&Verify::default()), None, "an old result has none");
+        let asked = Verify {
+            coverage: Some(Coverage { unavailable: Some("no llvm-tools".into()), ..Coverage::default() }),
+            ..Verify::default()
+        };
+        assert_eq!(line_coverage(&asked), None, "asked for but not measured never passes a gate");
+    }
 
     #[test]
     fn regression_requires_both_evidence_and_budget() {

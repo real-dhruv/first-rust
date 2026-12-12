@@ -183,6 +183,9 @@ enum Cmd {
         /// Allow this percentage of slowdown before failing
         #[arg(long, default_value_t = 0.0)]
         max_slowdown: f64,
+        /// Fail unless the replay ran at least this percentage of each enabled port's lines (runs verify --coverage)
+        #[arg(long, value_name = "PCT", value_parser = percent)]
+        min_coverage: Option<f64>,
     },
     /// Attach evidence measured on an Android device; the report keeps it apart from the host numbers
     Import {
@@ -311,6 +314,12 @@ impl ImportCmd {
         };
         android::Import { format, input: a.input, meta, out: a.out, symbols }
     }
+}
+
+/// --min-coverage: a percentage, 0 to 100.
+fn percent(s: &str) -> Result<f64, String> {
+    let pct: f64 = s.parse().map_err(|_| format!("`{s}` isn't a percentage, e.g. --min-coverage 90"))?;
+    if (0.0..=100.0).contains(&pct) { Ok(pct) } else { Err("--min-coverage takes a percentage from 0 to 100".into()) }
 }
 
 /// --duration: seconds, more than 0 and at most a day (an absurd value would overflow the timeout the backends compute).
@@ -479,7 +488,7 @@ fn run(cmd: Cmd, root: &Path, json: bool) -> Result<()> {
         }
         Cmd::Build => pipeline::build_all(root),
         Cmd::Clean { all } => pipeline::clean(root, all),
-        Cmd::Check { runs, max_slowdown } => check::run(root, runs, max_slowdown, json),
+        Cmd::Check { runs, max_slowdown, min_coverage } => check::run(root, runs, max_slowdown, min_coverage, json),
         Cmd::Coverage { id } => {
             let out = pipeline::coverage_of(root, id.as_deref())?;
             if json {
