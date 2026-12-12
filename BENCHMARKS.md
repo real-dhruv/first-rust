@@ -1,8 +1,9 @@
 # Benchmarks
 
-Every number in the README comes from the run below. The raw samples are in
-[`benchmarks/results/2026-12-12-darwin-arm64.json`](benchmarks/results/2026-12-12-darwin-arm64.json), and
-`node benchmarks/suite.mjs check FILE` recomputes every speedup and median from them.
+Every number in the README comes from three full runs of the suite, made back to back on the same machine.
+The raw samples are in [`benchmarks/results/`](benchmarks/results) (`2026-12-12-darwin-arm64.json`, `-run2`, `-run3`),
+and `node benchmarks/suite.mjs check FILE` recomputes every speedup and median from them. The README quotes the
+**median of the three runs** and its range; the per-run tables below are run 1.
 
 ## Hardware and conditions
 
@@ -11,7 +12,7 @@ Every number in the README comes from the run below. The raw samples are in
 | Machine | Apple M5, 10 logical cores, 16 GB |
 | OS | macOS 26.5.2, arm64 |
 | Power | **Battery.** The laptop could not be plugged in, so it may throttle. Rerun plugged in for a cleaner number. |
-| Load | 1-minute load 2.2 before the run, 2.3 after (nothing else of mine ran) |
+| Load | Run 1: 1-minute load 2.2 before, 2.3 after. Run 2: 4.4 before, 8.5 after. Run 3: 8.5 before, 3.9 after. The later runs started while the machine was still busy from the run before it and from my own work in between, so they are the noisier ones. |
 | Toolchain | rustc 1.100.1 (pinned in `rust-toolchain.toml`) |
 | Tool | fast-anything 1.8.2 at commit `8159ff2` (run as `81fd217` before a commit-message rewrite; same tree) |
 
@@ -21,7 +22,8 @@ Every number in the README comes from the run below. The raw samples are in
 - **Which port:** upstream's `reference/` port for each example, copied in where an agent would have written one. These are not agent-written ports. The suite runs the real pipeline otherwise: `scan`, `port`, `verify --coverage`, `enable`, `bench`, `disable`.
 - **Rounds:** 15 measured rounds per host. Each round runs the original, the original again (an A/A control), and the Rust port, with the order rotated between rounds. One uncounted warm-up run per side comes first.
 - **Statistic:** the median of per-round ratios (original / Rust), with a 95% bootstrap confidence interval from 10,000 resamples with a fixed seed, so it is deterministic. The interval is on the median speedup, not on one run.
-- **Variance:** the A/A noise column is how far the original differs from itself between its two slots. A speedup is called "faster" only if it clears that band. Python's spread is ±1.3%, PowerShell's ±3.1%, the highest here.
+- **Variance within a run:** the A/A noise column is how far the original differs from itself between its two slots. A speedup is called "faster" only if it clears that band. The 95% CI covers only the rounds of that one run.
+- **Variance between runs:** see "Between-run spread" below. It is much larger than the CI suggests.
 - **Correctness first:** a result only counts if `verify` passed and the original and the port printed the same output.
 - **Integrity:** `suite.mjs check` fails if a recorded speedup or median doesn't match its raw samples, or if the CI doesn't contain the speedup.
 
@@ -64,9 +66,25 @@ Measured 2026-12-12 on Apple M5 (10 logical cores, 16 GB), macOS 26.5.2, arm64. 
 
 <!-- results:end -->
 
+## Between-run spread
+
+Three full runs of the same suite, same machine, same power state (battery):
+
+| Host | Each run | Median of 3 | Range | Max/min − 1 |
+|---|---|---:|---:|---:|
+| python | 123×, 114×, 104× | **114×** | 104×–123× | 18% |
+| typescript | 29.6×, 29.3×, 29.0× | **29.3×** | 29.0×–29.6× | 2% |
+| ruby | 42.1×, 41.6×, 41.2× | **41.6×** | 41.2×–42.1× | 2% |
+| csharp | 15.9×, 15.3×, 12.9× | **15.3×** | 12.9×–15.9× | 23% |
+| powershell | 4.05×, 3.97×, 3.88× | **3.97×** | 3.88×–4.05× | 4% |
+| c | 10.5×, 8.79×, 9.89× | **9.89×** | 8.79×–10.5× | 20% |
+| cpp | 13.8×, 11.0×, 13.0× | **13.0×** | 11.0×–13.8× | 25% |
+
+The CI printed for a single run was too narrow to predict the next run. For Python, C#, C and C++, runs 2 and 3 fall outside run 1's 95% interval (for example Python run 1 was 121–123×, run 3 was 87.5–110.5×). The 15 rounds inside one run share the same machine state, so they underestimate drift between runs. The ratios for TypeScript, Ruby and PowerShell held within 2–4%. The first run was the quietest and gave the best numbers on every host, so quote the median and range, not run 1.
+
 ## Reproducing the README's 116× claim
 
-Upstream's README reports 116× for the Python fuzzy-dedupe example (4.91 s to 42 ms, i5-10500, 12 threads). On this machine the same example measures **123×** (3.85 s to 31 ms, CI 121–123×), so the claim reproduces, and slightly exceeds it on hardware with a fast single core. The caveat from upstream's own note applies: ports use all cores, so whole-app speedups scale with thread count.
+Upstream's README reports 116× for the Python fuzzy-dedupe example (4.91 s to 42 ms, i5-10500, 12 threads). On this machine three runs measured **123×, 114× and 104×** (median 114×). That is within about 10% of the claim, so it **reproduces approximately**, not exactly; I would not call it "123×". The caveat from upstream's own note applies: ports use all cores, so whole-app speedups scale with thread count.
 
 Upstream's other rows (PHP, Go, Java) were not reproduced: those runtimes aren't installed here.
 
@@ -83,7 +101,7 @@ Coverage costs about 2.4× plain verify. It builds the port a second time with c
 
 ## Limits
 
-- One machine, on battery. The ratios are stable within a run (see the CIs), but I haven't shown them across machines.
+- One machine, on battery. Three runs show the ratios can move 20–25% between runs for four of the seven hosts; I haven't tried other machines.
 - Reference ports, not agent-written ones.
 - The recorded inputs for most hosts are one call, so "33/33" is mostly derived cases. `docs/COVERAGE.md` shows what that means for the lines-ran figure.
 

@@ -30,19 +30,19 @@ All credit for the design and the 14 host backends goes to [EL4CTEO](https://git
 
 ## Results
 
-Measured by `benchmarks/suite.mjs`: 15 rounds per host on an Apple M5 (10 cores, 16 GB) on battery power, with upstream's reference ports. Full tables, methodology and variance are in [BENCHMARKS.md](BENCHMARKS.md); the raw samples are in [`benchmarks/results/`](benchmarks/results).
+Measured by `benchmarks/suite.mjs`: three full runs of 15 rounds per host on an Apple M5 (10 cores, 16 GB) on battery power, with upstream's reference ports. The speedup is the median of the three runs. Per-run tables, methodology and variance are in [BENCHMARKS.md](BENCHMARKS.md); raw samples are in [`benchmarks/results/`](benchmarks/results).
 
-| Host | Original | With Rust | Speedup (95% CI) |
-|---|---:|---:|---:|
-| Python | 3.85 s | 31 ms | **123×** (121–123×) |
-| TypeScript (Node) | 3.08 s | 0.10 s | **29.6×** (29.3–29.9×) |
-| Ruby | 2.51 s | 60 ms | **42.1×** (41.6–42.8×) |
-| C# | 3.79 s | 0.24 s | **15.9×** (15.8–16.3×) |
-| C++ | 5.42 s | 0.40 s | **13.8×** (13.4–13.8×) |
-| C (Mandelbrot) | 4.99 s | 0.47 s | **10.5×** (10.3–10.7×) |
-| PowerShell | 2.29 s | 0.57 s | **4.05×** (4.02–4.09×) |
+| Host | Speedup (median of 3 runs) | Range across runs |
+|---|---:|---:|
+| Python | **114×** | 104–123× |
+| TypeScript (Node) | **29.3×** | 29.0–29.6× |
+| Ruby | **41.6×** | 41.2–42.1× |
+| C# | **15.3×** | 12.9–15.9× |
+| C++ | **13.0×** | 11.0–13.8× |
+| C (Mandelbrot) | **9.89×** | 8.79–10.5× |
+| PowerShell | **3.97×** | 3.88–4.05× |
 
-Upstream's README claims 116× for Python on its own hardware. It reproduces here at 123×. Whole-app speedups depend on thread count, because the ports use every core.
+Upstream's README claims 116× for Python on its own hardware. Here it is 114× (median), within about 10%. Run-to-run spread is 2–4% for TypeScript, Ruby and PowerShell and 18–25% for Python, C#, C and C++, so read those four as rough. Whole-app speedups depend on thread count, because the ports use every core.
 
 ## Install
 
