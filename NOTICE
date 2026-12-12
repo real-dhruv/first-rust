@@ -1,0 +1,24 @@
+first-rust
+Copyright (c) 2026 Dhruv Pawar (modifications and additions only)
+
+This work is an adoption of fast-anything by EL4CTEO:
+
+    fast-anything
+    https://github.com/EL4CTEO/fast-anything
+    Copyright (c) 2026 EL4CTEO
+    Licensed under MIT OR Apache-2.0 (LICENSE-MIT, LICENSE-APACHE, unchanged)
+
+    Adopted from commit b72f9e1af7571d3150bc01cde26d8c3db23b021e (v1.8.2).
+
+The original design, the language backends, the profiler runtimes, the
+examples, the plugin manifests and everything not listed below are EL4CTEO's.
+
+Modifications, as Apache-2.0 section 4(b) requires them stated:
+
+  * Every source file that this repository changed after the adoption commit
+    starts with a "Modified" note. `git log --follow <file>` lists the changes.
+  * The changes themselves are released under the same terms as the original:
+    MIT OR Apache-2.0, at your option.
+
+The repository's first commit is the unmodified upstream tree; every later
+commit is a change made here.
