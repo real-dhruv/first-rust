@@ -68,6 +68,11 @@ jobs:
       - run: cargo test
       - run: node --test npm/fast-anything/bin/fast-anything.test.js
       - run: node --test benchmarks/suite.test.mjs
+      - name: README visuals are up to date
+        if: runner.os == 'Linux'
+        run: |
+          node docs/design/build.mjs
+          git diff --exit-code docs/assets
       - run: cargo build --release
       - name: end to end, SwiftPM and Xcode
         if: runner.os == 'macOS' && matrix.python == '3.15'

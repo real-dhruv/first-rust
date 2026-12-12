@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 250" width="1000" height="250" role="img" aria-label="The five steps: profile, port, prove, switch, measure">
+<title>The five steps: profile, port, prove, switch, measure</title>
+<style>
+.p { stroke-dasharray: 6 8; animation: flow 1.2s linear infinite } @keyframes flow { to { stroke-dashoffset: -14 } }
+  .box { opacity: 0; animation: up .7s cubic-bezier(.2,.7,.2,1) forwards } @keyframes up { from { opacity: 0; transform: translateY(12px) } to { opacity: 1; transform: none } }
+  .glow { animation: glow 5s infinite } @keyframes glow { 0%, 100% { opacity: .35 } 50% { opacity: 1 } }
+@media (prefers-reduced-motion: reduce) { * { animation: none !important; } }
+</style>
+<rect width="1000" height="250" rx="18" fill="#0d1427"/><rect x="1" y="1" width="998" height="248" rx="17" fill="none" stroke="#24324f"/><line class="p" x1="194" y1="108" x2="218" y2="108" stroke="#5d6b8f" stroke-width="2"/><g class="box" style="animation-delay:0.10s">
+<rect x="28" y="52" width="160" height="112" rx="14" fill="#111c36" stroke="#24324f" stroke-width="1"/>
+
+<text x="44" y="86" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="21" font-weight="700" fill="#e9eefc">1. Profile</text>
+<text x="44" y="110" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" font-size="12" fill="#8e7dff">scan</text>
+<text x="44" y="134" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="13" fill="#8d9bbd">Rank functions by</text>
+<text x="44" y="151" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="13" fill="#8d9bbd">time and portability</text></g><line class="p" x1="390" y1="108" x2="414" y2="108" stroke="#5d6b8f" stroke-width="2"/><g class="box" style="animation-delay:0.26s">
+<rect x="224" y="52" width="160" height="112" rx="14" fill="#111c36" stroke="#24324f" stroke-width="1"/>
+
+<text x="240" y="86" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="21" font-weight="700" fill="#e9eefc">2. Port</text>
+<text x="240" y="110" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" font-size="12" fill="#8e7dff">port</text>
+<text x="240" y="134" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="13" fill="#8d9bbd">Record real calls; an</text>
+<text x="240" y="151" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="13" fill="#8d9bbd">agent writes the Rust</text></g><line class="p" x1="586" y1="108" x2="610" y2="108" stroke="#5d6b8f" stroke-width="2"/><g class="box" style="animation-delay:0.42s">
+<rect x="420" y="52" width="160" height="112" rx="14" fill="#111c36" stroke="#3ddbb8" stroke-width="2"/>
+<rect class="glow" x="417" y="49" width="166" height="118" rx="16" fill="none" stroke="#3ddbb8" stroke-width="1" style="animation-delay:0.8s"/>
+<text x="436" y="86" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="21" font-weight="700" fill="#e9eefc">3. Prove</text>
+<text x="436" y="110" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" font-size="12" fill="#8e7dff">verify --coverage</text>
+<text x="436" y="134" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="13" fill="#8d9bbd">Replay, hold out,</text>
+<text x="436" y="151" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="13" fill="#8d9bbd">count covered lines</text></g><line class="p" x1="782" y1="108" x2="806" y2="108" stroke="#5d6b8f" stroke-width="2"/><g class="box" style="animation-delay:0.58s">
+<rect x="616" y="52" width="160" height="112" rx="14" fill="#111c36" stroke="#24324f" stroke-width="1"/>
+
+<text x="632" y="86" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="21" font-weight="700" fill="#e9eefc">4. Switch</text>
+<text x="632" y="110" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" font-size="12" fill="#8e7dff">enable</text>
+<text x="632" y="134" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="13" fill="#8d9bbd">Swap it in; one</text>
+<text x="632" y="151" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="13" fill="#8d9bbd">variable switches it off</text></g><g class="box" style="animation-delay:0.74s">
+<rect x="812" y="52" width="160" height="112" rx="14" fill="#111c36" stroke="#3ddbb8" stroke-width="2"/>
+<rect class="glow" x="809" y="49" width="166" height="118" rx="16" fill="none" stroke="#3ddbb8" stroke-width="1" style="animation-delay:1.6s"/>
+<text x="828" y="86" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="21" font-weight="700" fill="#e9eefc">5. Measure</text>
+<text x="828" y="110" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" font-size="12" fill="#8e7dff">bench / check</text>
+<text x="828" y="134" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="13" fill="#8d9bbd">Paired rounds, A/A</text>
+<text x="828" y="151" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="13" fill="#8d9bbd">noise, 95% interval</text></g><rect x="28" y="196" width="14" height="14" rx="4" fill="none" stroke="#3ddbb8" stroke-width="2"/><text x="52" y="208" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="14" fill="#8d9bbd">extended in this repository: input statistics, line coverage, coverage gate, confidence intervals</text>
+</svg>

@@ -1,0 +1,39 @@
+$ fast-anything scan -- python3 app.py
+fast-anything v1.8.2
+> profiling python3 app.py
+ok python3 app.py ran in 11.28s under the profiler
+  times include the profiler's overhead; --calibrate also times the app without it
+
+   #  function                        total              self      calls  verdict
+   1  fuzzy.find_duplicates           #########  99.6%   0.7%          1  port it
+                                    ! calls levenshtein, normalize, they get ported together with it
+   2  app.py:main                     #########  99.7%   0.0%          1  blocked: does I/O: print
+   3  fuzzy.levenshtein               #########  98.8%  60.9%    244,650  covered by find_duplicates
+   4  fuzzy.normalize                             0.1%   0.1%        700  covered by find_duplicates
+   5  app.py:make_names                           0.1%   0.0%          1  blocked: not deterministic: random.Random
+
+  what the app printed is in .fast/app.log
+  > fast-anything port fuzzy.find_duplicates
+
+$ fast-anything verify --coverage
+fast-anything v1.8.2
+> building fa_fuzzy_find_duplicates (release)
+> replaying 1 recorded call against the Rust port
+> replaying again against a build of fa_fuzzy_find_duplicates with coverage counters
+ok 33/33 calls give the same result (1 recorded + 7 edge cases + 25 derived)
+  inputs: 1 distinct of 1 recorded; 1 distinct result
+    arg 1: array, 700 items, non-ASCII
+  lines: 62/63 of src/lib.rs ran (98.4%); never ran: 23
+! fewer than 5 recorded calls, so none were held out: verify only replays calls the Rust port already saw. Record more calls (re-run  fast-anything port ) for real cross-validation.
+ok fuzzy.find_duplicates per call: 4523.3ms in Python, 4.4ms in Rust: 1025× faster
+  > fast-anything enable fuzzy.find_duplicates
+
+$ fast-anything bench --runs 5
+fast-anything v1.8.2
+> timing python3 app.py (5 rounds of Python twice and Rust once, rotated)
+
+  Python       ######################## 2.63s
+  Rust                                  28ms
+
+ok python3 app.py is 98× faster end to end (median of 5 rounds, 91–135×; 95% CI 90–168×; CPU time 58×; A/A ±29.3%)
+  > fast-anything report

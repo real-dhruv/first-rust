@@ -1,14 +1,18 @@
-# first-rust
+<p align="center"><img src="docs/assets/banner.svg" alt="first-rust: port the slow 5% of your app to Rust, prove it matches, measure what it is worth" width="100%"></p>
 
 **Port the slowest 5% of your app to Rust. Prove it behaves identically. Know exactly how much that proof is worth.**
 
 Most of an application's run time sits in a handful of functions. first-rust profiles your app, finds them, has your coding agent rewrite only those in Rust, replays real recorded calls against the port to check that every answer matches, and swaps it in. Switching back is one command (or one environment variable), so adopting it is never a one-way door.
+
+<p align="center"><img src="docs/assets/pipeline.svg" alt="The five steps: profile, port, prove, switch, measure" width="100%"></p>
 
 It works on 13 host languages from the same workflow: Python, JavaScript and TypeScript, Ruby, Java, Kotlin, Go, PHP, C, C++, CUDA host code, Swift, C#, R and PowerShell.
 
 ## The numbers
 
 Whole-application speedup, original versus Rust port, measured by the suite in this repository: three full runs of 15 rounds per host on an Apple M5 (10 cores, 16 GB), median of the three, using the reference ports in `examples/`.
+
+<p align="center"><img src="docs/assets/speedup.svg" alt="Bar chart of whole-app speedup by host language, median of three runs with the range" width="100%"></p>
 
 | Host | Speedup (median of 3 runs) | Range across runs |
 |---|---:|---:|
@@ -29,6 +33,8 @@ A speedup is worthless if the port is wrong. Every port is checked three ways be
 - **Replay.** Up to 500 real calls recorded from your own app, plus edge cases (NaN, infinities, negative zero, empty and non-ASCII input, larger inputs) answered by the original.
 - **Hold-out.** Every fifth recorded call is hidden from the agent, so a port cannot special-case what it was shown.
 - **Gate.** Nothing is enabled until every case matches, and a port that is slower per call stays off.
+
+<p align="center"><img src="docs/assets/demo.svg" alt="Terminal replay of a real verify --coverage run on the Python demo" width="100%"></p>
 
 This version adds the part most verifiers leave out: **how much a pass actually covers.** `33/33 pass` can mean one real call and 32 derived ones. Now `verify` reports how many inputs were distinct and what shape the arguments had, and `verify --coverage` rebuilds the port with LLVM counters, replays against it and lists the lines that never ran. On the bundled Python demo that finds a real untested branch. `check --min-coverage 90` turns it into a CI gate. Details: [docs/COVERAGE.md](docs/COVERAGE.md).
 
